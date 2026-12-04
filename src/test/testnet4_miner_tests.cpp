@@ -1,4 +1,5 @@
 // Copyright (c) 2025-present The Bitcoin Core developers
+// Copyright (c) 2026-present The XBTC Core developers
 // Distributed under the MIT software license, see the accompanying
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
@@ -49,6 +50,8 @@ BOOST_AUTO_TEST_CASE(MiningInterface)
 
     // The template should use the mocked system time
     BOOST_REQUIRE_EQUAL(block_template->getBlockHeader().Time(), template_time);
+    // For the first ASERT block D = -600 seconds at the testnet4 anchor.
+    BOOST_CHECK_EQUAL(block_template->getBlockHeader().nBits, 0x1d00ff62U);
 
     const BlockWaitOptions wait_options{.timeout = MillisecondsDouble{0}, .fee_threshold = 1};
 
@@ -62,11 +65,11 @@ BOOST_AUTO_TEST_CASE(MiningInterface)
     BOOST_REQUIRE(should_be_nullptr == nullptr);
 
     // One second later the difficulty drops and it returns a new template
-    // Note that we can't test the actual difficulty change, because the
-    // difficulty is already at 1.
     clock += 1s;
     block_template = block_template->waitNext(wait_options);
     BOOST_REQUIRE(block_template);
+    BOOST_CHECK_EQUAL(block_template->getBlockHeader().nBits, 0x1d00ffffU);
+    BOOST_CHECK(!block_template->waitNext(wait_options));
 }
 
 BOOST_AUTO_TEST_SUITE_END()

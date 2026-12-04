@@ -467,7 +467,8 @@ std::unique_ptr<CBlockTemplate> WaitAndCreateNewBlock(ChainstateManager& chainma
     auto now{NodeClock::now()};
     const auto deadline = now + wait_options.timeout;
     const MillisecondsDouble tick{1000};
-    const bool allow_min_difficulty{chainman.GetParams().GetConsensus().fPowAllowMinDifficultyBlocks};
+    const auto& consensus{chainman.GetConsensus()};
+    const bool allow_min_difficulty{consensus.fPowAllowMinDifficultyBlocks && !consensus.fPowNoRetargeting};
 
     do {
         bool tip_changed{false};
@@ -496,10 +497,11 @@ std::unique_ptr<CBlockTemplate> WaitAndCreateNewBlock(ChainstateManager& chainma
         // Must release m_tip_block_mutex before locking cs_main, to avoid deadlocks.
         LOCK(::cs_main);
 
-        // On test networks return a minimum difficulty block after 20 minutes
+        // Refresh when the candidate first becomes eligible for delayed-block difficulty.
         if (!tip_changed && allow_min_difficulty) {
             const NodeClock::time_point tip_time{std::chrono::seconds{chainman.ActiveChain().Tip()->GetBlockTime()}};
-            if (now > tip_time + 20min) {
+            const auto deadline_time{tip_time + 2 * consensus.PowTargetSpacing()};
+            if (block_template->block.Time() <= deadline_time && std::chrono::floor<std::chrono::seconds>(now) > deadline_time) {
                 tip_changed = true;
             }
         }
