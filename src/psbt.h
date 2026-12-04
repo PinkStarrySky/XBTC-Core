@@ -621,7 +621,9 @@ public:
                     s >> sig;
 
                     // Check that the signature is validly encoded
-                    if (sig.empty() || !CheckSignatureEncoding(sig, SCRIPT_VERIFY_DERSIG | SCRIPT_VERIFY_STRICTENC, nullptr)) {
+                    // Decode XBTC's defined opt-in hash-type bytes as well. The
+                    // signer/verifier applies network rules to the actual signature.
+                    if (sig.empty() || !CheckSignatureEncoding(sig, SCRIPT_VERIFY_DERSIG | SCRIPT_VERIFY_STRICTENC | SCRIPT_VERIFY_UNIFIED_SIGHASH, nullptr)) {
                         throw std::ios_base::failure("Signature is not a valid encoding");
                     }
 
