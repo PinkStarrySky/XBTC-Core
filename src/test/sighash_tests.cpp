@@ -1,10 +1,16 @@
 // Copyright (c) 2013-present The Bitcoin Core developers
+// Copyright (c) 2026 The Bitcoin Knots developers
+// Copyright (c) 2026 The XBTC Core developers
 // Distributed under the MIT software license, see the accompanying
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
 #include <common/system.h>
 #include <consensus/tx_check.h>
 #include <consensus/validation.h>
+#include <addresstype.h>
+#include <key.h>
+#include <script/sign.h>
+#include <script/signingprovider.h>
 #include <hash.h>
 #include <script/interpreter.h>
 #include <script/script.h>
@@ -294,6 +300,458 @@ BOOST_AUTO_TEST_CASE(sighash_caching)
             cache.Store(hash_type, diff_scriptcode, dummy);
             (void)SignatureHash(scriptcode, tx, in_index, hash_type, amount, sigversion, nullptr, &cache);
             BOOST_CHECK(cache.Load(hash_type, scriptcode, dummy) || expect_one);
+        }
+    }
+}
+
+/** Build a two-input, two-output transaction plus the outputs it spends. */
+static void BuildUnifiedTestTx(CMutableTransaction& tx, std::vector<CTxOut>& spent, const CScript& script0, const CScript& script1)
+{
+    tx.version = 2;
+    tx.nLockTime = 17;
+    tx.vin.resize(2);
+    tx.vout.resize(2);
+    for (int i = 0; i < 2; ++i) {
+        tx.vin[i].prevout = COutPoint(Txid::FromUint256(uint256{uint8_t(i + 1)}), i);
+        tx.vin[i].nSequence = 0xfffffffe;
+        tx.vout[i].nValue = 1000 * (i + 1);
+        tx.vout[i].scriptPubKey = CScript() << OP_TRUE;
+    }
+    spent.clear();
+    spent.emplace_back(5000, script0);
+    spent.emplace_back(7000, script1);
+}
+
+static PrecomputedTransactionData MakeUnifiedTxdata(const CMutableTransaction& tx, std::vector<CTxOut> spent)
+{
+    PrecomputedTransactionData txdata;
+    txdata.Init(tx, std::move(spent), /*force=*/true);
+    return txdata;
+}
+
+BOOST_AUTO_TEST_CASE(unified_sighash_replay_protection)
+{
+    const CScript script0{CScript() << OP_1 << OP_CHECKSIG};
+    const CScript script1{CScript() << OP_2 << OP_CHECKSIG};
+    CMutableTransaction tx;
+    std::vector<CTxOut> spent;
+    BuildUnifiedTestTx(tx, spent, script0, script1);
+    const auto txdata{MakeUnifiedTxdata(tx, spent)};
+
+    for (const SigVersion sv : {SigVersion::BASE, SigVersion::WITNESS_V0}) {
+        uint256 hf;
+        BOOST_CHECK(SignatureHashUnified(hf, script0, tx, 0, SIGHASH_ALL | SIGHASH_UNIFIED, sv, txdata));
+        const uint256 legacy{SignatureHash(script0, tx, 0, SIGHASH_ALL, spent[0].nValue, sv, &txdata)};
+        // A signature made under one rule set is a signature over a different
+        // message under the other, which is what protects against replay.
+        BOOST_CHECK_NE(hf, legacy);
+    }
+
+    // The two script types are also separated from each other.
+    uint256 base_hash, witness_hash;
+    BOOST_CHECK(SignatureHashUnified(base_hash, script0, tx, 0, SIGHASH_ALL | SIGHASH_UNIFIED, SigVersion::BASE, txdata));
+    BOOST_CHECK(SignatureHashUnified(witness_hash, script0, tx, 0, SIGHASH_ALL | SIGHASH_UNIFIED, SigVersion::WITNESS_V0, txdata));
+    BOOST_CHECK_NE(base_hash, witness_hash);
+}
+
+BOOST_AUTO_TEST_CASE(unified_sighash_activation_invalidates_a_legacy_opt_in_byte)
+{
+    // The one thing activation takes away. A legacy signature whose hash type
+    // byte already carries the opt-in bit is valid today: the legacy algorithm
+    // reads 0x21 by its low bits and treats it as ALL. Once the rules are in
+    // force that same byte means the signature opted in, so it is checked
+    // against the unified message and stops verifying.
+    const CScript script0{CScript() << OP_1 << OP_CHECKSIG};
+    const CScript script1{CScript() << OP_2 << OP_CHECKSIG};
+    CMutableTransaction tx;
+    std::vector<CTxOut> spent;
+    BuildUnifiedTestTx(tx, spent, script0, script1);
+    const auto txdata{MakeUnifiedTxdata(tx, spent)};
+
+    for (const SigVersion sv : {SigVersion::BASE, SigVersion::WITNESS_V0}) {
+        // What a pre-fork signer committed to. The legacy algorithm serializes
+        // the whole byte and then selects outputs by its low bits, so 0x21 has
+        // a message of its own and spends as ALL.
+        const uint256 before{SignatureHash(script0, tx, 0, SIGHASH_ALL | SIGHASH_UNIFIED,
+                                           spent[0].nValue, sv, &txdata)};
+        BOOST_CHECK_NE(before,
+                       SignatureHash(script0, tx, 0, SIGHASH_ALL, spent[0].nValue, sv, &txdata));
+
+        // What a verifier computes for that same byte once the rules apply.
+        uint256 after;
+        BOOST_CHECK(SignatureHashUnified(after, script0, tx, 0, SIGHASH_ALL | SIGHASH_UNIFIED, sv, txdata));
+
+        // Different messages, so the old signature no longer verifies. A
+        // checker that wrongly fell back to the legacy hash would make these
+        // equal and this test would catch it.
+        BOOST_CHECK_NE(before, after);
+    }
+}
+
+BOOST_AUTO_TEST_CASE(unified_sighash_commits_to_all_spent_outputs)
+{
+    const CScript script0{CScript() << OP_1 << OP_CHECKSIG};
+    const CScript script1{CScript() << OP_2 << OP_CHECKSIG};
+    CMutableTransaction tx;
+    std::vector<CTxOut> spent;
+    BuildUnifiedTestTx(tx, spent, script0, script1);
+
+    std::vector<CTxOut> lying{spent};
+    lying[1].nValue += 100000; // misreport a different input's value
+
+    const auto honest_data{MakeUnifiedTxdata(tx, spent)};
+    const auto lying_data{MakeUnifiedTxdata(tx, lying)};
+
+    // This is CVE-2020-14199: under BIP143 the sighash for input 0 does not
+    // depend on input 1's amount, so a signer can be lied to about it and the
+    // resulting signature stays valid.
+    const uint256 legacy_honest{SignatureHash(script0, tx, 0, SIGHASH_ALL, spent[0].nValue, SigVersion::WITNESS_V0, &honest_data)};
+    const uint256 legacy_lying{SignatureHash(script0, tx, 0, SIGHASH_ALL, spent[0].nValue, SigVersion::WITNESS_V0, &lying_data)};
+    BOOST_CHECK_EQUAL(legacy_honest, legacy_lying);
+
+    // Under the hardfork sighash the lie changes the message, so the signature
+    // does not carry over.
+    uint256 hf_honest, hf_lying;
+    BOOST_CHECK(SignatureHashUnified(hf_honest, script0, tx, 0, SIGHASH_ALL | SIGHASH_UNIFIED, SigVersion::WITNESS_V0, honest_data));
+    BOOST_CHECK(SignatureHashUnified(hf_lying, script0, tx, 0, SIGHASH_ALL | SIGHASH_UNIFIED, SigVersion::WITNESS_V0, lying_data));
+    BOOST_CHECK_NE(hf_honest, hf_lying);
+
+    // The same holds for a lie about another input's scriptPubKey.
+    std::vector<CTxOut> lying_script{spent};
+    lying_script[1].scriptPubKey = CScript() << OP_3 << OP_CHECKSIG;
+    const auto lying_script_data{MakeUnifiedTxdata(tx, lying_script)};
+    uint256 hf_lying_script;
+    BOOST_CHECK(SignatureHashUnified(hf_lying_script, script0, tx, 0, SIGHASH_ALL | SIGHASH_UNIFIED, SigVersion::WITNESS_V0, lying_script_data));
+    BOOST_CHECK_NE(hf_honest, hf_lying_script);
+}
+
+BOOST_AUTO_TEST_CASE(unified_sighash_single_out_of_range_fails)
+{
+    const CScript script0{CScript() << OP_1 << OP_CHECKSIG};
+    CMutableTransaction tx;
+    std::vector<CTxOut> spent;
+    BuildUnifiedTestTx(tx, spent, script0, script0);
+    tx.vout.resize(1); // input 1 now has no corresponding output
+    const auto txdata{MakeUnifiedTxdata(tx, spent)};
+
+    uint256 hash;
+    // Legacy returns the sentinel 1, which a signature can match: the
+    // SIGHASH_SINGLE bug. The hardfork sighash reports failure instead.
+    BOOST_CHECK_EQUAL(SignatureHash(script0, tx, 1, SIGHASH_SINGLE, spent[1].nValue, SigVersion::BASE, &txdata), uint256::ONE);
+    BOOST_CHECK(!SignatureHashUnified(hash, script0, tx, 1, SIGHASH_SINGLE | SIGHASH_UNIFIED, SigVersion::BASE, txdata));
+    // In range it still works.
+    BOOST_CHECK(SignatureHashUnified(hash, script0, tx, 0, SIGHASH_SINGLE | SIGHASH_UNIFIED, SigVersion::BASE, txdata));
+}
+
+BOOST_AUTO_TEST_CASE(unified_sighash_needs_spent_outputs)
+{
+    const CScript script0{CScript() << OP_1 << OP_CHECKSIG};
+    CMutableTransaction tx;
+    std::vector<CTxOut> spent;
+    BuildUnifiedTestTx(tx, spent, script0, script0);
+
+    // Without the spent outputs the sighash cannot be computed, and must fail
+    // rather than fall back to a message a legacy signature would match.
+    PrecomputedTransactionData bare;
+    bare.Init(tx, {});
+    uint256 hash;
+    BOOST_CHECK(!SignatureHashUnified(hash, script0, tx, 0, SIGHASH_ALL | SIGHASH_UNIFIED, SigVersion::BASE, bare));
+}
+
+BOOST_AUTO_TEST_CASE(unified_sighash_taproot_keypath_roundtrip)
+{
+    FillableSigningProvider keystore;
+    const CKey key{GenerateRandomKey()};
+    BOOST_CHECK(keystore.AddKey(key));
+    const XOnlyPubKey xpk{key.GetPubKey()};
+
+    TaprootBuilder builder;
+    builder.Finalize(xpk);
+    const CScript spk{GetScriptForDestination(builder.GetOutput())};
+    const uint256 merkle_root{};
+
+    CMutableTransaction tx;
+    std::vector<CTxOut> spent;
+    BuildUnifiedTestTx(tx, spent, spk, spk);
+    const auto txdata{MakeUnifiedTxdata(tx, spent)};
+
+    auto verify = [&](const CMutableTransaction& t, bool hf) {
+        MutableTransactionSignatureChecker checker{&t, 0, spent[0].nValue, txdata, MissingDataBehavior::ASSERT_FAIL};
+        ScriptError err{SCRIPT_ERR_UNKNOWN_ERROR};
+        auto flags = SCRIPT_VERIFY_P2SH | SCRIPT_VERIFY_WITNESS | SCRIPT_VERIFY_TAPROOT;
+        if (hf) flags |= SCRIPT_VERIFY_UNIFIED_SIGHASH;
+        return VerifyScript(t.vin[0].scriptSig, spk, &t.vin[0].scriptWitness, flags, checker, &err);
+    };
+
+    auto sign = [&](CMutableTransaction& t, bool hf, int hashtype) {
+        MutableTransactionSignatureCreator creator{t, 0, spent[0].nValue, &txdata, {.sighash_type = hf ? ((hashtype ? hashtype : SIGHASH_ALL) | SIGHASH_UNIFIED) : hashtype}};
+        std::vector<unsigned char> sig;
+        if (!creator.CreateSchnorrSig(keystore, sig, xpk, nullptr, &merkle_root, SigVersion::TAPROOT)) return false;
+        t.vin[0].scriptWitness.stack = {sig};
+        return true;
+    };
+
+    // Opting in. BIP341 already commits the hash type byte, so setting the bit
+    // is enough to move the message; no new format is involved.
+    CMutableTransaction unified_tx{tx};
+    BOOST_CHECK(sign(unified_tx, /*hf=*/true, SIGHASH_DEFAULT));
+    BOOST_CHECK_EQUAL(unified_tx.vin[0].scriptWitness.stack[0].size(), 65U);
+    BOOST_CHECK_EQUAL(unified_tx.vin[0].scriptWitness.stack[0].back(), SIGHASH_UNIFIED | SIGHASH_ALL);
+    BOOST_CHECK(verify(unified_tx, /*hf=*/true));
+    // A node that has not activated the fork rejects the byte as an undefined
+    // hash type, which is what stops the spend being replayed there.
+    BOOST_CHECK(!verify(unified_tx, /*hf=*/false));
+
+    // Existing taproot spends keep working after activation, unchanged.
+    CMutableTransaction legacy_tx{tx};
+    BOOST_CHECK(sign(legacy_tx, /*hf=*/false, SIGHASH_DEFAULT));
+    BOOST_CHECK_EQUAL(legacy_tx.vin[0].scriptWitness.stack[0].size(), 64U);
+    BOOST_CHECK(verify(legacy_tx, /*hf=*/false));
+    BOOST_CHECK(verify(legacy_tx, /*hf=*/true));
+
+    // Every output type carries the bit, and each is rejected without the fork.
+    for (const int base_type : {SIGHASH_ALL, SIGHASH_NONE, SIGHASH_SINGLE}) {
+        for (const int acp : {0, int{SIGHASH_ANYONECANPAY}}) {
+            CMutableTransaction t{tx};
+            BOOST_CHECK(sign(t, /*hf=*/true, base_type | acp));
+            BOOST_CHECK_EQUAL(t.vin[0].scriptWitness.stack[0].back(), SIGHASH_UNIFIED | base_type | acp);
+            BOOST_CHECK(verify(t, /*hf=*/true));
+            BOOST_CHECK(!verify(t, /*hf=*/false));
+        }
+    }
+}
+
+BOOST_AUTO_TEST_CASE(unified_sighash_tapscript_roundtrip)
+{
+    // The script path reaches the checker by a different route than the key
+    // path, so it gets its own coverage rather than being assumed to follow.
+    FillableSigningProvider keystore;
+    const CKey key{GenerateRandomKey()};
+    BOOST_CHECK(keystore.AddKey(key));
+    const XOnlyPubKey xpk{key.GetPubKey()};
+
+    const CScript leaf{CScript() << ToByteVector(xpk) << OP_CHECKSIG};
+    const CKey internal{GenerateRandomKey()};
+    const XOnlyPubKey internal_xpk{internal.GetPubKey()};
+
+    TaprootBuilder builder;
+    builder.Add(0, leaf, TAPROOT_LEAF_TAPSCRIPT);
+    builder.Finalize(internal_xpk);
+    const CScript spk{GetScriptForDestination(builder.GetOutput())};
+    const TaprootSpendData spenddata{builder.GetSpendData()};
+    const auto control_blocks{spenddata.scripts.at({std::vector<unsigned char>(leaf.begin(), leaf.end()), TAPROOT_LEAF_TAPSCRIPT})};
+    BOOST_REQUIRE(!control_blocks.empty());
+    const std::vector<unsigned char> control{*control_blocks.begin()};
+
+    CMutableTransaction tx;
+    std::vector<CTxOut> spent;
+    BuildUnifiedTestTx(tx, spent, spk, spk);
+    const auto txdata{MakeUnifiedTxdata(tx, spent)};
+    const uint256 leaf_hash{ComputeTapleafHash(TAPROOT_LEAF_TAPSCRIPT, leaf)};
+
+    auto verify = [&](const CMutableTransaction& t, bool hf) {
+        MutableTransactionSignatureChecker checker{&t, 0, spent[0].nValue, txdata, MissingDataBehavior::ASSERT_FAIL};
+        ScriptError err{SCRIPT_ERR_UNKNOWN_ERROR};
+        auto flags = SCRIPT_VERIFY_P2SH | SCRIPT_VERIFY_WITNESS | SCRIPT_VERIFY_TAPROOT;
+        if (hf) flags |= SCRIPT_VERIFY_UNIFIED_SIGHASH;
+        return VerifyScript(t.vin[0].scriptSig, spk, &t.vin[0].scriptWitness, flags, checker, &err);
+    };
+
+    auto sign = [&](CMutableTransaction& t, bool hf) {
+        MutableTransactionSignatureCreator creator{t, 0, spent[0].nValue, &txdata, {.sighash_type = hf ? SIGHASH_ALL | SIGHASH_UNIFIED : SIGHASH_DEFAULT}};
+        std::vector<unsigned char> sig;
+        if (!creator.CreateSchnorrSig(keystore, sig, xpk, &leaf_hash, nullptr, SigVersion::TAPSCRIPT)) return false;
+        t.vin[0].scriptWitness.stack = {sig, std::vector<unsigned char>(leaf.begin(), leaf.end()), control};
+        return true;
+    };
+
+    CMutableTransaction unified_tx{tx};
+    BOOST_CHECK(sign(unified_tx, /*hf=*/true));
+    BOOST_CHECK_EQUAL(unified_tx.vin[0].scriptWitness.stack[0].size(), 65U);
+    BOOST_CHECK(verify(unified_tx, /*hf=*/true));
+    BOOST_CHECK(!verify(unified_tx, /*hf=*/false));
+
+    CMutableTransaction legacy_tx{tx};
+    BOOST_CHECK(sign(legacy_tx, /*hf=*/false));
+    BOOST_CHECK_EQUAL(legacy_tx.vin[0].scriptWitness.stack[0].size(), 64U);
+    BOOST_CHECK(verify(legacy_tx, /*hf=*/false));
+    BOOST_CHECK(verify(legacy_tx, /*hf=*/true));
+}
+
+BOOST_AUTO_TEST_CASE(unified_sighash_commitment_set)
+{
+    for (int iter = 0; iter < 200; ++iter) {
+        const size_t n_in{size_t{1} + m_rng.randrange<size_t>(3)};
+        const size_t n_out{size_t{1} + m_rng.randrange<size_t>(3)};
+
+        CMutableTransaction tx;
+        tx.version = m_rng.rand32();
+        tx.nLockTime = m_rng.rand32();
+        std::vector<CTxOut> spent;
+        for (size_t i = 0; i < n_in; ++i) {
+            CTxIn in;
+            in.prevout = COutPoint(Txid::FromUint256(m_rng.rand256()), m_rng.rand32());
+            in.nSequence = m_rng.rand32();
+            in.scriptSig = CScript() << std::vector<unsigned char>(m_rng.randrange(8), 0x51);
+            tx.vin.push_back(in);
+            spent.emplace_back(CAmount(m_rng.randrange(21000000ULL * COIN)),
+                               CScript() << OP_1 << std::vector<unsigned char>(1 + m_rng.randrange(4), 0x52));
+        }
+        for (size_t i = 0; i < n_out; ++i) {
+            tx.vout.emplace_back(CAmount(m_rng.randrange(21000000ULL * COIN)),
+                                 CScript() << OP_2 << std::vector<unsigned char>(1 + m_rng.randrange(4), 0x53));
+        }
+
+        const unsigned int nIn = m_rng.randrange(n_in);
+        const CScript script_code{CScript() << OP_1 << std::vector<unsigned char>(1 + m_rng.randrange(6), 0x54)};
+        const SigVersion sv{m_rng.randbool() ? SigVersion::BASE : SigVersion::WITNESS_V0};
+        const int32_t base_type{m_rng.randbool() ? SIGHASH_ALL : (m_rng.randbool() ? SIGHASH_NONE : SIGHASH_SINGLE)};
+        const bool acp{m_rng.randbool()};
+        const int32_t ht{base_type | (acp ? SIGHASH_ANYONECANPAY : 0) | SIGHASH_UNIFIED};
+
+        auto hash_of = [&](const CMutableTransaction& t, const std::vector<CTxOut>& sp,
+                           const CScript& sc, uint256& out) {
+            PrecomputedTransactionData d;
+            d.Init(t, std::vector<CTxOut>{sp}, /*force=*/true);
+            return SignatureHashUnified(out, sc, t, nIn, ht, sv, d);
+        };
+
+        uint256 base_hash;
+        if (!hash_of(tx, spent, script_code, base_hash)) continue; // SINGLE with no output
+
+        // Deterministic.
+        uint256 again;
+        BOOST_CHECK(hash_of(tx, spent, script_code, again));
+        BOOST_CHECK_EQUAL(base_hash, again);
+
+        // Not committed: this input's scriptSig, and the witness. Both are
+        // where the signature itself lives, so committing to them would be
+        // circular.
+        {
+            CMutableTransaction m{tx};
+            m.vin[nIn].scriptSig = CScript() << OP_16 << OP_16;
+            uint256 h;
+            BOOST_CHECK(hash_of(m, spent, script_code, h));
+            BOOST_CHECK_EQUAL(base_hash, h);
+        }
+
+        // Committed: the scriptCode.
+        {
+            uint256 h;
+            BOOST_CHECK(hash_of(tx, spent, CScript() << OP_1 << OP_16, h));
+            BOOST_CHECK_NE(base_hash, h);
+        }
+
+        // Committed: this input's own value and scriptPubKey, always.
+        {
+            std::vector<CTxOut> sp{spent};
+            sp[nIn].nValue += 1;
+            uint256 h;
+            BOOST_CHECK(hash_of(tx, sp, script_code, h));
+            BOOST_CHECK_NE(base_hash, h);
+        }
+        {
+            std::vector<CTxOut> sp{spent};
+            sp[nIn].scriptPubKey = CScript() << OP_16;
+            uint256 h;
+            BOOST_CHECK(hash_of(tx, sp, script_code, h));
+            BOOST_CHECK_NE(base_hash, h);
+        }
+
+        // Other inputs' values and scripts: committed unless ANYONECANPAY.
+        if (n_in > 1) {
+            const size_t other{(nIn + 1) % n_in};
+            std::vector<CTxOut> sp{spent};
+            sp[other].nValue += 1;
+            uint256 h;
+            BOOST_CHECK(hash_of(tx, sp, script_code, h));
+            if (acp) {
+                BOOST_CHECK_EQUAL(base_hash, h);
+            } else {
+                BOOST_CHECK_NE(base_hash, h);
+            }
+        }
+
+        // Outputs: committed under ALL; under SINGLE only the matching one.
+        if (base_type != SIGHASH_NONE) {
+            const size_t target{base_type == SIGHASH_SINGLE ? nIn : 0};
+            if (target < n_out) {
+                CMutableTransaction m{tx};
+                m.vout[target].nValue += 1;
+                uint256 h;
+                BOOST_CHECK(hash_of(m, spent, script_code, h));
+                BOOST_CHECK_NE(base_hash, h);
+            }
+        } else {
+            CMutableTransaction m{tx};
+            m.vout[0].nValue += 1;
+            uint256 h;
+            BOOST_CHECK(hash_of(m, spent, script_code, h));
+            BOOST_CHECK_EQUAL(base_hash, h);
+        }
+
+        // Locktime and version are always committed.
+        {
+            CMutableTransaction m{tx};
+            m.nLockTime ^= 1;
+            uint256 h;
+            BOOST_CHECK(hash_of(m, spent, script_code, h));
+            BOOST_CHECK_NE(base_hash, h);
+        }
+        {
+            CMutableTransaction m{tx};
+            m.version ^= 1;
+            uint256 h;
+            BOOST_CHECK(hash_of(m, spent, script_code, h));
+            BOOST_CHECK_NE(base_hash, h);
+        }
+
+        // The two script types never share a message.
+        {
+            uint256 h;
+            PrecomputedTransactionData d;
+            d.Init(tx, std::vector<CTxOut>{spent}, /*force=*/true);
+            BOOST_CHECK(SignatureHashUnified(h, script_code, tx, nIn, ht,
+                                        sv == SigVersion::BASE ? SigVersion::WITNESS_V0 : SigVersion::BASE, d));
+            BOOST_CHECK_NE(base_hash, h);
+        }
+    }
+}
+
+
+BOOST_AUTO_TEST_CASE(unified_ecdsa_roundtrip)
+{
+    FillableSigningProvider provider;
+    const auto key{GenerateRandomKey()};
+    BOOST_REQUIRE(provider.AddKey(key));
+    const auto pubkey = key.GetPubKey();
+    const CScript script = CScript() << ToByteVector(pubkey) << OP_CHECKSIG;
+    for (auto sv : {SigVersion::BASE, SigVersion::WITNESS_V0}) {
+        CMutableTransaction tx;
+        std::vector<CTxOut> spent;
+        const CScript spk{sv == SigVersion::BASE ? script : GetScriptForDestination(WitnessV0ScriptHash(script))};
+        BuildUnifiedTestTx(tx, spent, spk, spk);
+        const auto txdata = MakeUnifiedTxdata(tx, spent);
+        for (int base : {SIGHASH_ALL, SIGHASH_NONE, SIGHASH_SINGLE}) {
+            for (int acp : {0, int{SIGHASH_ANYONECANPAY}}) {
+                const SignOptions options{.sighash_type = base | acp | SIGHASH_UNIFIED};
+                MutableTransactionSignatureCreator creator{tx, 0, spent[0].nValue, &txdata, options};
+                std::vector<unsigned char> sig;
+                BOOST_REQUIRE(creator.CreateSig(provider, sig, pubkey.GetID(), script, sv));
+                BOOST_REQUIRE_EQUAL(sig.back(), options.sighash_type);
+                if (sv == SigVersion::BASE) tx.vin[0].scriptSig = CScript() << sig;
+                else tx.vin[0].scriptWitness.stack = {sig, {script.begin(), script.end()}};
+
+                const auto check = [&](script_verify_flags flags) {
+                    return VerifyScript(tx.vin[0].scriptSig, spk, &tx.vin[0].scriptWitness,
+                                        flags, creator.Checker());
+                };
+                const auto flags = SCRIPT_VERIFY_P2SH | SCRIPT_VERIFY_WITNESS;
+                BOOST_CHECK(check(flags | SCRIPT_VERIFY_UNIFIED_SIGHASH));
+                BOOST_CHECK(!check(flags));
+                MutableTransactionSignatureCreator incomplete{tx, 0, spent[0].nValue, options};
+                BOOST_CHECK(!incomplete.CreateSig(provider, sig, pubkey.GetID(), script, sv));
+            }
         }
     }
 }
