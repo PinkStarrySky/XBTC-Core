@@ -36,6 +36,9 @@ FUZZ_TARGET(utxo_total_supply)
 {
     SeedRandomStateForTest(SeedRand::ZEROS);
     FuzzedDataProvider fuzzed_data_provider(buffer.data(), buffer.size());
+    // Set the clock before the fixture samples it. XBTC's regtest genesis is
+    // later than Bitcoin's, so the entire generated range must start there.
+    FakeNodeClock clock{ConsumeTime(fuzzed_data_provider, /*min=*/1758009600)};
     /** The testing setup that creates a chainman only (no chainstate) */
     ChainTestingSetup test_setup{
         ChainType::REGTEST,
@@ -45,7 +48,6 @@ FUZZ_TARGET(utxo_total_supply)
             },
         },
     };
-    FakeNodeClock clock{ConsumeTime(fuzzed_data_provider, Params().GenesisBlock().nTime)};
     // Create chainstate
     test_setup.LoadVerifyActivateChainstate();
     auto& node{test_setup.m_node};
