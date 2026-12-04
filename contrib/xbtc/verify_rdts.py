@@ -190,6 +190,24 @@ def run(rpc, warm_tip, old, new, cases, strict_post_expiry):
     def active():
         return rpc("getdeploymentinfo")["deployments"]["reduced_data"]["active"]
 
+    def check_template(expected_rdts):
+        t = rpc("getblocktemplate", {"rules": ["segwit", "blake2b"]})
+        assert t["previousblockhash"] == f"{tip:064x}" and t["height"] == height + 1
+        assert ("reduced_data" in t["rules"]) == expected_rdts
+        assert t["weightlimit"] == (800000 if expected_rdts else 4000000)
+        assert not t["transactions"]
+        assert t["version"] & (1 << 31)
+        coinbase = create_coinbase(height=t["height"], script_pubkey=WSH)
+        assert coinbase.vout[0].nValue == t["coinbasevalue"]
+        block = create_block(coinbase=coinbase, tmpl=t, version=t["version"] & 0x7fffffff)
+        block.m_header_v2 = True
+        block.m_height = t["height"]
+        block.m_txcount = len(block.vtx)
+        add_witness_commitment(block)
+        assert block.vtx[0].vout[-1].scriptPubKey.hex() == t["default_witness_commitment"]
+        block.solve()
+        assert rpc("getblocktemplate", {"mode": "proposal", "data": block.serialize().hex()}) is None
+
     assert active()
     check("coinbase age 4319", False, [tx(old, 0, [bytes(300), WS])])
     submit(make_block(tip, height+1, START+height+1))
@@ -213,9 +231,12 @@ def run(rpc, warm_tip, old, new, cases, strict_post_expiry):
         check("unified rejects changed amount " + name, False, [signed_spend(new, idx, v, extra=1)])
 
     for i in range(6):
+        if i == 5:
+            check_template(True)
         submit(make_block(tip, height + 1, EXPIRY + i))
     assert rpc("getblockheader", f"{tip:064x}")["mediantime"] == EXPIRY
     assert not active()
+    check_template(False)
     check("expired large block", True, weight=800004)
     check("expired large output", True, outputs=[bytes(35)])
     for i, (name, _, stack, sig, _) in enumerate(cases, 1):
@@ -233,6 +254,7 @@ def run(rpc, warm_tip, old, new, cases, strict_post_expiry):
     tip = int(rpc("getbestblockhash"), 16)
     height -= 1
     assert active() and not rpc("getrawmempool")
+    check_template(True)
     check("reorg reactivates weight", False, weight=800004)
     check("reorg reactivates output", False, outputs=[bytes(35)])
     rpc("reconsiderblock", f"{expired:064x}")
@@ -311,7 +333,7 @@ def main():
         for i, executable in enumerate((args.reference, args.candidate)):
             rpc = stack.enter_context(regtest(executable.resolve(), root / f"node-{i}", blocks, 44381+i))
             tests = run(rpc, b, old, new, cases, strict_post_expiry=(i == 0))
-            print(executable.name, len(tests), "proposal cases passed; expiry, reorg and verifychain passed", flush=True)
+            print(executable.name, len(tests), "proposal cases, three rebuilt GBTs, expiry, reorg and verifychain passed", flush=True)
             nodes.append(rpc)
         exchange_psbts(*nodes, new, 2 + len(cases))
 
