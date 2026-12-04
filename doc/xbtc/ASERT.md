@@ -2,7 +2,7 @@
 
 ## Production rule
 
-XBTC v0.2.2-xbtc derives the target for a candidate at height `h` from its parent timestamp `t` and the genesis header. Mainnet sets spacing to 600 seconds, half-life to 172800 seconds, and has no delayed-block exception. The anchor time is 1790871200. The anchor target is the mantissa 0x0ffff0 shifted left 216 bits (genesis bits 0x1e0ffff0). The limit is 2^240−1, which encodes to 0x1f00ffff. Mainnet genesis uses its own fixed target. No target shift is applied at height 1.
+XBTC v0.2.2-xbtc derives the target for a candidate at height `h` from its parent timestamp `t` and the genesis header. Mainnet sets spacing to 600 seconds, half-life to 172800 seconds, and has no delayed-block exception. The anchor time is 1790871200. The anchor target is the mantissa 0x0ffff0 shifted left 216 bits (genesis bits 0x1e0ffff0). The limit is 2^240−1, which encodes to 0x1f00ffff. Mainnet genesis uses its own fixed target. For height 1, D = −600 and the required bits are 0x1e0ff628. The legacy BLAKE2b adjustment is never applied to the anchor.
 
 Let D = t − 1790871200 − 600h. Compute E by truncating D × 65536 / 172800 toward zero. Split E into s = floor(E / 65536) and f = E − 65536s, with 0 ≤ f < 65536. The multiplicative integer factor is
 
@@ -16,7 +16,7 @@ The primary patch series preserves this arithmetic. Header presync, redownload, 
 
 ## Separate correction
 
-Commit `993af4cbc9b5bc685ddd6477efd759cbb25d8391` on `review/asert-correction` changes the arithmetic and the corresponding two regression-vector expectations. Its parent is `9fd62742e6eb9fa5b9a1abbecc57a49846b7980c`. The patch under `corrections/` applies independently of the remaining production changes. The correction first multiplies the anchor's at-most-23-bit compact mantissa by the at-most-17-bit factor in a 64-bit unsigned integer. It combines the compact exponent, s, and the division by 65536 into one net shift. A comparison against the shifted target limit precedes any left shift. The clamp and compact encoding follow the original schedule. Applying the patch to mainnet requires coordinated consensus adoption.
+The standalone review patch changes the arithmetic and two regression-vector expectations. HANDOVER.md identifies its parent, branch and commit and the separate patch location. The correction first multiplies the anchor's at-most-23-bit compact mantissa by the at-most-17-bit factor in a 64-bit unsigned integer. It combines the compact exponent, s, and the division by 65536 into one net shift. A comparison against the shifted target limit precedes any left shift. The clamp and compact encoding follow the original schedule. Applying the patch to mainnet requires coordinated consensus adoption.
 
 ## Where the results differ
 
