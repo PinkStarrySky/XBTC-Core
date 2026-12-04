@@ -1,8 +1,9 @@
 // Copyright (c) The Bitcoin Core developers
+// Copyright (c) 2026-present The XBTC Core developers
 // Distributed under the MIT software license, see the accompanying
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
-#include <test/util/setup_common.h>
+#include <test/util/storage_chain.h>
 #include <test/util/time.h>
 #include <validation.h>
 #include <validationinterface.h>
@@ -53,7 +54,7 @@ BOOST_FIXTURE_TEST_CASE(chainstate_write_interval, TestingSetup)
 // Test that we do PERIODIC flushes inside ActivateBestChain.
 // This is necessary for reindex-chainstate to be able to periodically flush
 // before reaching chain tip.
-BOOST_FIXTURE_TEST_CASE(write_during_multiblock_activation, TestChain100Setup)
+BOOST_FIXTURE_TEST_CASE(write_during_multiblock_activation, StorageChainSetup)
 {
     struct TestSubscriber final : CValidationInterface
     {

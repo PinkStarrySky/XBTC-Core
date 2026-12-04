@@ -1,4 +1,5 @@
 // Copyright (c) 2017-present The Bitcoin Core developers
+// Copyright (c) 2026-present The XBTC Core developers
 // Distributed under the MIT software license, see the accompanying
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
@@ -21,7 +22,7 @@
 #include <script/script.h>
 #include <streams.h>
 #include <sync.h>
-#include <test/util/setup_common.h>
+#include <test/util/storage_chain.h>
 #include <util/byte_units.h>
 #include <util/check.h>
 #include <util/strencodings.h>
@@ -133,7 +134,7 @@ BOOST_AUTO_TEST_CASE(txindex_hash_prefix)
         0xc67d87b08cULL);
 }
 
-BOOST_FIXTURE_TEST_CASE(txindex_initial_sync, TestChain100Setup)
+BOOST_FIXTURE_TEST_CASE(txindex_initial_sync, StorageChainSetup)
 {
     TxIndex txindex(interfaces::MakeChain(m_node), /*n_cache_size=*/1_MiB, /*f_memory=*/true);
     BOOST_REQUIRE(txindex.Init());
@@ -174,7 +175,7 @@ BOOST_FIXTURE_TEST_CASE(txindex_initial_sync, TestChain100Setup)
     txindex.Stop();
 }
 
-BOOST_FIXTURE_TEST_CASE(txindex_collision_scan_path, TestChain100Setup)
+BOOST_FIXTURE_TEST_CASE(txindex_collision_scan_path, StorageChainSetup)
 {
     // On-disk, so the legacy-entry probe at construction runs against a fresh
     // database, as it would on a node whose index was created by this version.
@@ -226,7 +227,7 @@ BOOST_FIXTURE_TEST_CASE(txindex_collision_scan_path, TestChain100Setup)
     txindex.Stop();
 }
 
-BOOST_FIXTURE_TEST_CASE(txindex_legacy_fallback, TestChain100Setup)
+BOOST_FIXTURE_TEST_CASE(txindex_legacy_fallback, StorageChainSetup)
 {
     // Seed the on-disk database with a legacy ('t' + txid) entry before the index
     // is opened, as if it had been written by a pre-hashing version.
@@ -256,7 +257,7 @@ BOOST_FIXTURE_TEST_CASE(txindex_legacy_fallback, TestChain100Setup)
     txindex.Stop();
 }
 
-BOOST_FIXTURE_TEST_CASE(txindex_locator_upgrade, TestChain100Setup)
+BOOST_FIXTURE_TEST_CASE(txindex_locator_upgrade, StorageChainSetup)
 {
     uint256 legacy_hash, new_hash;
     {
@@ -286,7 +287,7 @@ BOOST_FIXTURE_TEST_CASE(txindex_reorg_keeps_stale_entries, TestChain100Setup)
 
     const CScript coinbase_script{CScript() << ToByteVector(coinbaseKey.GetPubKey()) << OP_CHECKSIG};
 
-    // Mine a unique (non-coinbase) transaction into a new block at height 101.
+    // Mine a unique (non-coinbase) transaction into a new block after coinbase maturity.
     CMutableTransaction unique_mtx{CreateValidMempoolTransaction(
         /*input_transaction=*/m_coinbase_txns[0],
         /*input_vout=*/0,

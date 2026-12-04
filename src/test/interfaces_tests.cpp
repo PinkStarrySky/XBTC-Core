@@ -1,4 +1,5 @@
 // Copyright (c) 2020-present The Bitcoin Core developers
+// Copyright (c) 2026-present The XBTC Core developers
 // Distributed under the MIT software license, see the accompanying
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
@@ -6,7 +7,7 @@
 #include <consensus/validation.h>
 #include <interfaces/chain.h>
 #include <test/util/common.h>
-#include <test/util/setup_common.h>
+#include <test/util/storage_chain.h>
 #include <script/solver.h>
 #include <validation.h>
 
@@ -16,7 +17,7 @@ using interfaces::FoundBlock;
 
 BOOST_AUTO_TEST_SUITE(interfaces_tests)
 
-BOOST_FIXTURE_TEST_CASE(findBlock, TestChain100Setup)
+BOOST_FIXTURE_TEST_CASE(findBlock, StorageChainSetup)
 {
     LOCK(Assert(m_node.chainman)->GetMutex());
     auto& chain = m_node.chain;
@@ -61,7 +62,7 @@ BOOST_FIXTURE_TEST_CASE(findBlock, TestChain100Setup)
     BOOST_CHECK(!chain->findBlock({}, FoundBlock()));
 }
 
-BOOST_FIXTURE_TEST_CASE(findFirstBlockWithTimeAndHeight, TestChain100Setup)
+BOOST_FIXTURE_TEST_CASE(findFirstBlockWithTimeAndHeight, StorageChainSetup)
 {
     LOCK(Assert(m_node.chainman)->GetMutex());
     auto& chain = m_node.chain;
@@ -74,7 +75,7 @@ BOOST_FIXTURE_TEST_CASE(findFirstBlockWithTimeAndHeight, TestChain100Setup)
     BOOST_CHECK(!chain->findFirstBlockWithTimeAndHeight(/* min_time= */ active.Tip()->GetBlockTimeMax() + 1, /* min_height= */ 0));
 }
 
-BOOST_FIXTURE_TEST_CASE(findAncestorByHeight, TestChain100Setup)
+BOOST_FIXTURE_TEST_CASE(findAncestorByHeight, StorageChainSetup)
 {
     LOCK(Assert(m_node.chainman)->GetMutex());
     auto& chain = m_node.chain;
@@ -85,7 +86,7 @@ BOOST_FIXTURE_TEST_CASE(findAncestorByHeight, TestChain100Setup)
     BOOST_CHECK(!chain->findAncestorByHeight(active[10]->GetBlockHash(), 20));
 }
 
-BOOST_FIXTURE_TEST_CASE(findAncestorByHash, TestChain100Setup)
+BOOST_FIXTURE_TEST_CASE(findAncestorByHash, StorageChainSetup)
 {
     LOCK(Assert(m_node.chainman)->GetMutex());
     auto& chain = m_node.chain;
@@ -96,7 +97,7 @@ BOOST_FIXTURE_TEST_CASE(findAncestorByHash, TestChain100Setup)
     BOOST_CHECK(!chain->findAncestorByHash(active[10]->GetBlockHash(), active[20]->GetBlockHash()));
 }
 
-BOOST_FIXTURE_TEST_CASE(findCommonAncestor, TestChain100Setup)
+BOOST_FIXTURE_TEST_CASE(findCommonAncestor, StorageChainSetup)
 {
     auto& chain = m_node.chain;
     const CChain& active{*WITH_LOCK(Assert(m_node.chainman)->GetMutex(), return &Assert(m_node.chainman)->ActiveChain())};
@@ -126,7 +127,7 @@ BOOST_FIXTURE_TEST_CASE(findCommonAncestor, TestChain100Setup)
     BOOST_CHECK_EQUAL(orig_hash, orig_tip->GetBlockHash());
 }
 
-BOOST_FIXTURE_TEST_CASE(hasBlocks, TestChain100Setup)
+BOOST_FIXTURE_TEST_CASE(hasBlocks, StorageChainSetup)
 {
     LOCK(::cs_main);
     auto& chain = m_node.chain;

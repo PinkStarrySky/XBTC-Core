@@ -1,4 +1,5 @@
 // Copyright (c) 2020-present The Bitcoin Core developers
+// Copyright (c) 2026-present The XBTC Core developers
 // Distributed under the MIT software license, see the accompanying
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
@@ -22,7 +23,7 @@
 #include <script/script.h>
 #include <sync.h>
 #include <test/util/mining.h>
-#include <test/util/setup_common.h>
+#include <test/util/storage_chain.h>
 #include <test/util/time.h>
 #include <test/util/validation.h>
 #include <tinyformat.h>
@@ -65,7 +66,7 @@ BOOST_AUTO_TEST_SUITE(baseindex_tests)
 // flushed block. If it did, a subsequent unclean shutdown would corrupt
 // the index, because during reverting it would require blocks that were
 // never flushed to disk.
-BOOST_FIXTURE_TEST_CASE(baseindex_no_commit_ahead_of_flush, TestChain100Setup)
+BOOST_FIXTURE_TEST_CASE(baseindex_no_commit_ahead_of_flush, StorageChainSetup)
 {
     Chainstate& chainstate = Assert(m_node.chainman)->ActiveChainstate();
     for (const auto& [index_name, make_index] : INDEX_FACTORIES) {
@@ -113,7 +114,7 @@ BOOST_FIXTURE_TEST_CASE(baseindex_no_commit_ahead_of_flush, TestChain100Setup)
 
 // Test shutdown between BlockConnected and ChainStateFlushed notifications,
 // make sure index is not corrupted and reloads at the last committed height.
-BOOST_FIXTURE_TEST_CASE(index_unclean_shutdown, TestChain100Setup)
+BOOST_FIXTURE_TEST_CASE(index_unclean_shutdown, StorageChainSetup)
 {
     Chainstate& chainstate = Assert(m_node.chainman)->ActiveChainstate();
     const CChainParams& params = Params();
@@ -194,7 +195,7 @@ public:
     }
 };
 
-BOOST_FIXTURE_TEST_CASE(index_reorg_crash, TestChain100Setup)
+BOOST_FIXTURE_TEST_CASE(index_reorg_crash, StorageChainSetup)
 {
     std::promise<void> promise;
     std::shared_future<void> blocker(promise.get_future());

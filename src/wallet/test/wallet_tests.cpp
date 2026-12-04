@@ -1,4 +1,5 @@
 // Copyright (c) 2012-present The Bitcoin Core developers
+// Copyright (c) 2026-present The XBTC Core developers
 // Distributed under the MIT software license, see the accompanying
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
@@ -20,7 +21,7 @@
 #include <test/util/common.h>
 #include <test/util/logging.h>
 #include <test/util/random.h>
-#include <test/util/setup_common.h>
+#include <test/util/storage_chain.h>
 #include <util/translation.h>
 #include <validation.h>
 #include <validationinterface.h>
@@ -90,7 +91,7 @@ BOOST_FIXTURE_TEST_CASE(update_non_range_descriptor, TestingSetup)
     }
 }
 
-BOOST_FIXTURE_TEST_CASE(scan_for_wallet_transactions, TestChain100Setup)
+BOOST_FIXTURE_TEST_CASE(scan_for_wallet_transactions, StorageChainSetup)
 {
     // Cap last block file size, and mine new block in a new block file.
     CBlockIndex* oldTip = WITH_LOCK(Assert(m_node.chainman)->GetMutex(), return m_node.chainman->ActiveChain().Tip());
@@ -215,7 +216,7 @@ BOOST_FIXTURE_TEST_CASE(scan_for_wallet_transactions, TestChain100Setup)
     }
 }
 
-BOOST_FIXTURE_TEST_CASE(scan_for_wallet_transactions_abort, TestChain100Setup)
+BOOST_FIXTURE_TEST_CASE(scan_for_wallet_transactions_abort, StorageChainSetup)
 {
     CWallet wallet(m_node.chain.get(), "", CreateMockableWalletDatabase());
     uint256 genesis_hash;

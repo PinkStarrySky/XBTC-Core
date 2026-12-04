@@ -1,4 +1,5 @@
 // Copyright (c) 2019-present The Bitcoin Core developers
+// Copyright (c) 2026-present The XBTC Core developers
 // Distributed under the MIT software license, see the accompanying
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 //
@@ -15,7 +16,7 @@
 #include <test/util/common.h>
 #include <test/util/logging.h>
 #include <test/util/random.h>
-#include <test/util/setup_common.h>
+#include <test/util/storage_chain.h>
 #include <test/util/validation.h>
 #include <uint256.h>
 #include <util/byte_units.h>
@@ -35,13 +36,6 @@ using node::KernelNotifications;
 using node::SnapshotMetadata;
 
 BOOST_FIXTURE_TEST_SUITE(validation_chainstatemanager_tests, TestingSetup)
-
-// These tests exercise storage and chain selection on a deterministic short
-// chain. They never spend its coinbase outputs.
-struct StorageChainSetup : TestChain100Setup {
-    explicit StorageChainSetup(TestOpts opts = {})
-        : TestChain100Setup{ChainType::REGTEST, std::move(opts), 100} {}
-};
 
 //! Basic tests for ChainstateManager.
 //!

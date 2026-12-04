@@ -1,16 +1,17 @@
 // Copyright (c) 2023-present The Bitcoin Core developers
+// Copyright (c) 2026-present The XBTC Core developers
 // Distributed under the MIT software license, see the accompanying
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 //
 #include <boost/test/unit_test.hpp>
 #include <core_memusage.h>
 #include <kernel/disconnected_transactions.h>
-#include <test/util/setup_common.h>
+#include <test/util/storage_chain.h>
 
 BOOST_AUTO_TEST_SUITE(disconnected_transactions)
 
 //! Tests that DisconnectedBlockTransactions limits its own memory properly
-BOOST_FIXTURE_TEST_CASE(disconnectpool_memory_limits, TestChain100Setup)
+BOOST_FIXTURE_TEST_CASE(disconnectpool_memory_limits, StorageChainSetup)
 {
     // Use the coinbase transactions from TestChain100Setup. It doesn't matter whether these
     // transactions would realistically be in a block together, they just need distinct txids and

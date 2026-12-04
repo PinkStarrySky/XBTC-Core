@@ -1,4 +1,5 @@
 // Copyright (c) 2017-present The Bitcoin Core developers
+// Copyright (c) 2026-present The XBTC Core developers
 // Distributed under the MIT software license, see the accompanying
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
@@ -6,7 +7,7 @@
 #include <node/blockstorage.h>
 #include <rpc/blockchain.h>
 #include <sync.h>
-#include <test/util/setup_common.h>
+#include <test/util/storage_chain.h>
 #include <util/string.h>
 
 #include <boost/test/unit_test.hpp>
@@ -95,7 +96,7 @@ static void CheckGetPruneHeight(const node::BlockManager& blockman, const CChain
     BOOST_CHECK_EQUAL(*prune_height, height);
 }
 
-BOOST_FIXTURE_TEST_CASE(get_prune_height, TestChain100Setup)
+BOOST_FIXTURE_TEST_CASE(get_prune_height, StorageChainSetup)
 {
     LOCK(::cs_main);
     const auto& chain = m_node.chainman->ActiveChain();
@@ -117,7 +118,7 @@ BOOST_AUTO_TEST_CASE(num_chain_tx_max)
     BOOST_CHECK_EQUAL(block_index.m_chain_tx_count, std::numeric_limits<uint64_t>::max());
 }
 
-BOOST_FIXTURE_TEST_CASE(invalidate_block, TestChain100Setup)
+BOOST_FIXTURE_TEST_CASE(invalidate_block, StorageChainSetup)
 {
     const CChain& active{*WITH_LOCK(Assert(m_node.chainman)->GetMutex(), return &Assert(m_node.chainman)->ActiveChain())};
 

@@ -1,4 +1,5 @@
 // Copyright (c) 2022-present The Bitcoin Core developers
+// Copyright (c) 2026-present The XBTC Core developers
 // Distributed under the MIT software license, see the accompanying
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
@@ -16,7 +17,7 @@
 #include <boost/test/unit_test.hpp>
 #include <test/util/common.h>
 #include <test/util/logging.h>
-#include <test/util/setup_common.h>
+#include <test/util/storage_chain.h>
 
 using kernel::CBlockFileInfo;
 using node::STORAGE_HEADER_BYTES;
@@ -60,7 +61,7 @@ BOOST_AUTO_TEST_CASE(blockmanager_find_block_pos)
     BOOST_CHECK_EQUAL(actual.nPos, STORAGE_HEADER_BYTES + ::GetSerializeSize(TX_WITH_WITNESS(params->GenesisBlock())) + STORAGE_HEADER_BYTES);
 }
 
-BOOST_FIXTURE_TEST_CASE(blockmanager_scan_unlink_already_pruned_files, TestChain100Setup)
+BOOST_FIXTURE_TEST_CASE(blockmanager_scan_unlink_already_pruned_files, StorageChainSetup)
 {
     // Cap last block file size, and mine new block in a new block file.
     auto& chainman{*Assert(m_node.chainman)};
@@ -101,7 +102,7 @@ BOOST_FIXTURE_TEST_CASE(blockmanager_scan_unlink_already_pruned_files, TestChain
     BOOST_CHECK(!blockman.OpenBlockFile(new_pos, true).IsNull());
 }
 
-BOOST_FIXTURE_TEST_CASE(blockmanager_block_data_availability, TestChain100Setup)
+BOOST_FIXTURE_TEST_CASE(blockmanager_block_data_availability, StorageChainSetup)
 {
     // The goal of the function is to return the first not pruned block in the range [upper_block, lower_block].
     LOCK(::cs_main);
@@ -154,7 +155,7 @@ BOOST_FIXTURE_TEST_CASE(blockmanager_block_data_availability, TestChain100Setup)
     BOOST_CHECK(blockman.CheckBlockDataAvailability(tip, *first_available_block, BlockStatus{BLOCK_HAVE_DATA}));
 }
 
-BOOST_FIXTURE_TEST_CASE(blockmanager_block_data_part, TestChain100Setup)
+BOOST_FIXTURE_TEST_CASE(blockmanager_block_data_part, StorageChainSetup)
 {
     LOCK(::cs_main);
     auto& chainman{m_node.chainman};
@@ -182,7 +183,7 @@ BOOST_FIXTURE_TEST_CASE(blockmanager_block_data_part, TestChain100Setup)
     expect_part(block->size() - 1, 1);
 }
 
-BOOST_FIXTURE_TEST_CASE(blockmanager_block_data_part_error, TestChain100Setup)
+BOOST_FIXTURE_TEST_CASE(blockmanager_block_data_part_error, StorageChainSetup)
 {
     LOCK(::cs_main);
     auto& chainman{m_node.chainman};

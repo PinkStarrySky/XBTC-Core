@@ -1,4 +1,5 @@
 // Copyright (c) 2020-present The Bitcoin Core developers
+// Copyright (c) 2026-present The XBTC Core developers
 // Distributed under the MIT software license, see the accompanying
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
@@ -11,7 +12,7 @@
 #include <primitives/transaction.h>
 #include <script/script.h>
 #include <sync.h>
-#include <test/util/setup_common.h>
+#include <test/util/storage_chain.h>
 #include <util/check.h>
 #include <validation.h>
 
@@ -24,7 +25,7 @@
 
 BOOST_AUTO_TEST_SUITE(coinstatsindex_tests)
 
-BOOST_FIXTURE_TEST_CASE(coinstatsindex_initial_sync, TestChain100Setup)
+BOOST_FIXTURE_TEST_CASE(coinstatsindex_initial_sync, StorageChainSetup)
 {
     CoinStatsIndex coin_stats_index{interfaces::MakeChain(m_node), 1_MiB, true};
     BOOST_REQUIRE(coin_stats_index.Init());
