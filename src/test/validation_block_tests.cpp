@@ -95,11 +95,11 @@ std::shared_ptr<CBlock> MinerTestingSetup::Block(const uint256& prev_hash)
     CMutableTransaction txCoinbase(*pblock->vtx[0]);
     txCoinbase.vout.resize(2);
     txCoinbase.vout[1].scriptPubKey = P2WSH_OP_TRUE;
-    txCoinbase.vout[1].nValue = txCoinbase.vout[0].nValue;
+    const int prev_height{WITH_LOCK(::cs_main, return m_node.chainman->m_blockman.LookupBlockIndex(prev_hash)->nHeight)};
+    txCoinbase.vout[1].nValue = GetBlockSubsidy(prev_height + 1, Params().GetConsensus());
     txCoinbase.vout[0].nValue = 0;
     txCoinbase.vin[0].scriptWitness.SetNull();
     // Always pad with OP_0 as dummy extraNonce (also avoids bad-cb-length error for block <=16)
-    const int prev_height{WITH_LOCK(::cs_main, return m_node.chainman->m_blockman.LookupBlockIndex(prev_hash)->nHeight)};
     txCoinbase.vin[0].scriptSig = CScript{} << prev_height + 1 << OP_0;
     txCoinbase.nLockTime = static_cast<uint32_t>(prev_height);
     pblock->vtx[0] = MakeTransactionRef(std::move(txCoinbase));
@@ -252,47 +252,42 @@ BOOST_AUTO_TEST_CASE(mempool_locks_reorg)
 
     // Process all mined blocks
     BOOST_REQUIRE(ProcessBlock(std::make_shared<CBlock>(Params().GenesisBlock())));
-    auto last_mined = GoodBlock(Params().GenesisBlock().GetHash());
-    BOOST_REQUIRE(ProcessBlock(last_mined));
+    const uint256 genesis = Params().GenesisBlock().GetHash();
+    constexpr size_t num_txs{22};
+    // XBTC coinbase maturity spans many regtest halvings. Spend the first
+    // rewards on each branch, when their values can still pay a relay fee.
+    auto branch = [&](size_t length) {
+        std::vector<std::shared_ptr<const CBlock>> blocks;
+        blocks.reserve(length);
+        uint256 prev = genesis;
+        for (size_t i = 0; i < length; ++i) {
+            blocks.push_back(GoodBlock(prev));
+            prev = blocks.back()->GetHash();
+        }
+        return blocks;
+    };
+    auto active = branch(COINBASE_MATURITY + num_txs);
+    for (const auto& block : active) {
+        BOOST_REQUIRE(ProcessBlock(block));
+    }
 
-    // Run the test multiple times
     for (int test_runs = 3; test_runs > 0; --test_runs) {
-        BOOST_CHECK_EQUAL(last_mined->GetHash(), WITH_LOCK(Assert(m_node.chainman)->GetMutex(), return m_node.chainman->ActiveChain().Tip()->GetBlockHash()));
+        const uint256 tip_init = active.back()->GetHash();
+        BOOST_REQUIRE_EQUAL(tip_init, WITH_LOCK(cs_main, return m_node.chainman->ActiveChain().Tip()->GetBlockHash()));
 
-        // Later on split from here
-        const uint256 split_hash{last_mined->hashPrevBlock};
-
-        // Create a bunch of transactions to spend the miner rewards of the
-        // most recent blocks
         std::vector<CTransactionRef> txs;
-        for (int num_txs = 22; num_txs > 0; --num_txs) {
+        for (size_t i = 0; i < num_txs; ++i) {
+            const CTransaction& reward = *active[i]->vtx.front();
             CMutableTransaction mtx;
-            mtx.vin.emplace_back(COutPoint{last_mined->vtx[0]->GetHash(), 1}, CScript{});
+            mtx.vin.emplace_back(COutPoint{reward.GetHash(), 1}, CScript{});
             mtx.vin[0].scriptWitness.stack.push_back(WITNESS_STACK_ELEM_OP_TRUE);
-            mtx.vout.push_back(last_mined->vtx[0]->vout[1]);
+            mtx.vout.push_back(reward.vout[1]);
             mtx.vout[0].nValue -= 1000;
             txs.push_back(MakeTransactionRef(mtx));
-
-            last_mined = GoodBlock(last_mined->GetHash());
-            BOOST_REQUIRE(ProcessBlock(last_mined));
         }
 
-        // Mature the inputs of the txs
-        for (int j = COINBASE_MATURITY; j > 0; --j) {
-            last_mined = GoodBlock(last_mined->GetHash());
-            BOOST_REQUIRE(ProcessBlock(last_mined));
-        }
-
-        // Mine a reorg (and hold it back) before adding the txs to the mempool
-        const uint256 tip_init{last_mined->GetHash()};
-
-        std::vector<std::shared_ptr<const CBlock>> reorg;
-        last_mined = GoodBlock(split_hash);
-        reorg.push_back(last_mined);
-        for (size_t j = COINBASE_MATURITY + txs.size() + 1; j > 0; --j) {
-            last_mined = GoodBlock(last_mined->GetHash());
-            reorg.push_back(last_mined);
-        }
+        // Hold the competing branch back until the spends are in the mempool.
+        auto reorg = branch(active.size() + 1);
 
         // Add the txs to the tx pool
         {
@@ -335,13 +330,14 @@ BOOST_AUTO_TEST_CASE(mempool_locks_reorg)
 
         // Submit the reorg in this thread to invalidate and remove the txs from the tx pool
         for (const auto& b : reorg) {
-            ProcessBlock(b);
+            BOOST_CHECK(ProcessBlock(b));
         }
         // Check that the reorg was eventually successful
-        BOOST_CHECK_EQUAL(last_mined->GetHash(), WITH_LOCK(Assert(m_node.chainman)->GetMutex(), return m_node.chainman->ActiveChain().Tip()->GetBlockHash()));
+        BOOST_CHECK_EQUAL(reorg.back()->GetHash(), WITH_LOCK(Assert(m_node.chainman)->GetMutex(), return m_node.chainman->ActiveChain().Tip()->GetBlockHash()));
 
         // We can join the other thread, which returns when the reorg was successful
         rpc_thread.join();
+        active = std::move(reorg);
     }
 }
 
