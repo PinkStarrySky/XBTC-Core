@@ -24,6 +24,8 @@ class Coin;
 class COutPoint;
 class SigningProvider;
 
+RPCArg SighashTypeArg();
+
 /**
  * Sign a transaction with the given keystore and previous transactions
  *

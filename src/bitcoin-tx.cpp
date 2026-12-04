@@ -549,7 +549,7 @@ static std::vector<unsigned char> ParseHexUV(const UniValue& v, const std::strin
 
 static void MutateTxSign(CMutableTransaction& tx, const std::string& flagStr)
 {
-    int nHashType = SIGHASH_ALL;
+    int nHashType = DefaultWalletSighash();
     if (!flagStr.empty()) {
         auto type = SighashFromStr(flagStr);
         if (!type) throw std::runtime_error("unknown sighash flag/sign option");
@@ -559,7 +559,6 @@ static void MutateTxSign(CMutableTransaction& tx, const std::string& flagStr)
     // mergedTx will end up with all the signatures; it
     // starts as a clone of the raw tx:
     CMutableTransaction mergedTx{tx};
-    const CMutableTransaction txv{tx};
     CCoinsViewCache view{&CoinsViewEmpty::Get()};
 
     if (!registers.contains("privatekeys"))
@@ -653,7 +652,6 @@ static void MutateTxSign(CMutableTransaction& tx, const std::string& flagStr)
     }
     PrecomputedTransactionData txdata;
     txdata.Init(mergedTx, std::move(spent_outputs), /*force=*/true);
-
 
     // Sign what we can:
     for (unsigned int i = 0; i < mergedTx.vin.size(); i++) {

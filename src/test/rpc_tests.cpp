@@ -240,6 +240,15 @@ BOOST_AUTO_TEST_CASE(rpc_rawsign)
     std::string notsigned = r.get_str();
     std::string privkey1 = "\"KzsXybp9jX64P5ekX1KUxRQ79Jht9uzW7LorgwE65i5rWACL6LQe\"";
     std::string privkey2 = "\"Kyhdf5LuKTRx4ge69ybABsiUAWjVRK4XGxAKk2FQLp2HjGMy87Z4\"";
+    // The Unified digest commits to every spent amount, including legacy P2SH.
+    BOOST_CHECK_THROW(CallRPC(std::string("signrawtransactionwithkey ") + notsigned + " [] " + prevout), std::runtime_error);
+    UniValue coins;
+    BOOST_REQUIRE(coins.read(prevout));
+    UniValue funded = coins[0];
+    funded.pushKV("amount", 12);
+    UniValue known_prevouts(UniValue::VARR);
+    known_prevouts.push_back(funded);
+    prevout = known_prevouts.write();
     r = CallRPC(std::string("signrawtransactionwithkey ")+notsigned+" [] "+prevout);
     BOOST_CHECK(r.get_obj().find_value("complete").get_bool() == false);
     r = CallRPC(std::string("signrawtransactionwithkey ")+notsigned+" ["+privkey1+","+privkey2+"] "+prevout);

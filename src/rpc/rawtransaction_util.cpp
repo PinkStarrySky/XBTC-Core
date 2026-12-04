@@ -322,6 +322,15 @@ void ParsePrevouts(const UniValue& prevTxsUnival, FlatSigningProvider* keystore,
     }
 }
 
+RPCArg SighashTypeArg()
+{
+    return {"sighashtype", RPCArg::Type::STR, RPCArg::DefaultHint{"ALL|UNIFIED on XBTC mainnet"},
+            "The signature hash type. Specify DEFAULT, ALL, NONE or SINGLE. ALL, NONE and SINGLE also accept "
+            "the suffixes |ANYONECANPAY, |UNIFIED and |ANYONECANPAY|UNIFIED. Unified signatures require "
+            "the previous output script and amount for every input. Networks without a scheduled BLAKE2b "
+            "deployment use DEFAULT for Taproot and ALL for other inputs."};
+}
+
 void SignTransaction(CMutableTransaction& mtx, const SigningProvider* keystore, const std::map<COutPoint, Coin>& coins, const UniValue& hashType, UniValue& result)
 {
     std::optional<int> nHashType = ParseSighashString(hashType);

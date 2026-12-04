@@ -1059,7 +1059,15 @@ bool SignTransaction(CMutableTransaction& mtx, const SigningProvider* keystore, 
     for (unsigned int i = 0; i < mtx.vin.size(); ++i) {
         CTxIn& txin = mtx.vin[i];
         auto coin = coins.find(txin.prevout);
-        if (coin == coins.end() || coin->second.IsSpent()) {
+        if (coin == coins.end() || coin->second.IsSpent() || coin->second.out.nValue == MAX_MONEY) {
+            // RPC prevouts without an amount carry MAX_MONEY. Computing the
+            // aggregate with this placeholder would sign the wrong message.
+            if (options.sighash_type & SIGHASH_UNIFIED) {
+                input_errors[i] = coin == coins.end() || coin->second.IsSpent()
+                    ? _("Input not found or already spent")
+                    : _("Missing amount");
+                return false;
+            }
             txdata.Init(txConst, /*spent_outputs=*/{}, /*force=*/true);
             break;
         } else {
@@ -1094,7 +1102,7 @@ bool SignTransaction(CMutableTransaction& mtx, const SigningProvider* keystore, 
         UpdateInput(txin, sigdata);
 
         // amount must be specified for valid segwit signature
-        if (amount == MAX_MONEY && (!txin.scriptWitness.IsNull() || (options.sighash_type & SIGHASH_UNIFIED))) {
+        if (amount == MAX_MONEY && !txin.scriptWitness.IsNull()) {
             input_errors[i] = _("Missing amount");
             continue;
         }

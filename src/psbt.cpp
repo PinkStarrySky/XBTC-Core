@@ -686,8 +686,9 @@ util::Expected<void, PSBTError> SignPSBTInput(const SigningProvider& provider, P
     // If both the field and the parameter are provided, they must match
     // If only the parameter is provided, use it and add it to the PSBT if it is other than SIGHASH_DEFAULT
     // for all input types, and not SIGHASH_ALL for non-taproot input types.
-    // If neither are provided, use SIGHASH_DEFAULT if it is taproot, and SIGHASH_ALL for everything else.
-    int sighash{options.sighash_type.value_or(DefaultWalletSighash())};
+    // A signer chooses the network default. Updaters and finalizers preserve
+    // the requested PSBT type, including legacy types from other signers.
+    int sighash{options.sighash_type.value_or(options.sign ? DefaultWalletSighash() : input.sighash_type.value_or(SIGHASH_DEFAULT))};
     if (!utxo.scriptPubKey.IsPayToTaproot() && sighash == SIGHASH_DEFAULT) sighash = SIGHASH_ALL;
 
     // For user safety, the desired sighash must be provided if the PSBT wants something other than the default set in the previous line.
@@ -809,7 +810,7 @@ bool FinalizePSBT(PartiallySignedTransaction& psbtx)
     const PrecomputedTransactionData& txdata = *txdata_res;
     for (unsigned int i = 0; i < psbtx.inputs.size(); ++i) {
         PSBTInput& input = psbtx.inputs.at(i);
-        const auto sign_result = SignPSBTInput(DUMMY_SIGNING_PROVIDER, psbtx, i, &txdata, {.sighash_type = input.sighash_type, .finalize = true}, /*out_sigdata=*/nullptr);
+        const auto sign_result = SignPSBTInput(DUMMY_SIGNING_PROVIDER, psbtx, i, &txdata, {.sign = false, .sighash_type = input.sighash_type, .finalize = true}, /*out_sigdata=*/nullptr);
         complete &= sign_result.has_value();
     }
 
