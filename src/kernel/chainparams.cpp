@@ -166,6 +166,7 @@ public:
         assert(consensus.hashGenesisBlock == uint256{"00000ff9aecbde095b1baaae5f725db579251deb1e83f30c1aa5c5afd0cd6815"});
         assert(genesis.hashMerkleRoot == uint256{"d1e7eaf41cf7d8f71038b6944e7464f378fb039864fdeba0a7222a76f17152a8"});
 
+        m_checkpoint = BlockCheckpoint{0, consensus.hashGenesisBlock};
         vSeeds = {"46.7.6.219", "5.9.134.214"};
 
         base58Prefixes[PUBKEY_ADDRESS] = std::vector<unsigned char>(1,0);
@@ -249,6 +250,8 @@ public:
         assert(consensus.hashGenesisBlock == uint256{"00000dba893db2243ba67ef5c09e1ac13661539c06c9e66c463c0621dfcf4b66"});
         assert(genesis.hashMerkleRoot == uint256{"d1e7eaf41cf7d8f71038b6944e7464f378fb039864fdeba0a7222a76f17152a8"});
 
+        // Preserve the inherited checkpoint, including its original hash.
+        m_checkpoint = BlockCheckpoint{546, uint256{"000000002a936ca763904c3c35fce2f3556c559c0214345d31b1bcebf76acb70"}};
         vFixedSeeds.clear();
         vSeeds.clear();
 
@@ -343,6 +346,8 @@ public:
         assert(consensus.hashGenesisBlock == uint256{"00000000da84f2bafbbc53dee25a72ae507ff4914b867c565be350b0da8bf043"});
         assert(genesis.hashMerkleRoot == uint256{"7aa0a7ae1e223414cb807e40cd57e667b718e42aaf9306db9102fe28912b7b4e"});
 
+        // Preserve the inherited checkpoint, including its original hash.
+        m_checkpoint = BlockCheckpoint{0, uint256{}};
         vFixedSeeds.clear();
         vSeeds.clear();
 
@@ -532,6 +537,8 @@ public:
         assert(consensus.hashGenesisBlock == uint256{"68695de196859881d3687c6e78859c63bad530020a9555289418b43d9c799dd2"});
         assert(genesis.hashMerkleRoot == uint256{"d1e7eaf41cf7d8f71038b6944e7464f378fb039864fdeba0a7222a76f17152a8"});
 
+        // Preserve the inherited checkpoint, including its original hash.
+        m_checkpoint = BlockCheckpoint{0, uint256{"0f9188f13cb7b2c71f2a335e3a4fc328bf5beb436012afca590b1a11466e2206"}};
         vFixedSeeds.clear(); //!< Regtest mode doesn't have any fixed seeds.
         vSeeds.clear();
 

@@ -127,6 +127,33 @@ BOOST_AUTO_TEST_CASE(signet_parse_tests)
     BOOST_CHECK(!CheckSignetBlockSolution(block, signet_params->GetConsensus()));
 }
 
+// The reference checkpoint tables include Bitcoin-era entries on inherited
+// test networks. Pin them here to detect accidental changes to those rules.
+BOOST_AUTO_TEST_CASE(xbtc_checkpoints)
+{
+    const auto main = CChainParams::Main();
+    BOOST_REQUIRE(main->Checkpoint());
+    BOOST_CHECK_EQUAL(main->Checkpoint()->height, 0);
+    BOOST_CHECK_EQUAL(main->Checkpoint()->hash.GetHex(), main->GenesisBlock().GetHash().GetHex());
+
+    const auto test = CChainParams::TestNet();
+    BOOST_REQUIRE(test->Checkpoint());
+    BOOST_CHECK_EQUAL(test->Checkpoint()->height, 546);
+    BOOST_CHECK_EQUAL(test->Checkpoint()->hash.GetHex(), "000000002a936ca763904c3c35fce2f3556c559c0214345d31b1bcebf76acb70");
+
+    const auto test4 = CChainParams::TestNet4();
+    BOOST_REQUIRE(test4->Checkpoint());
+    BOOST_CHECK_EQUAL(test4->Checkpoint()->height, 0);
+    BOOST_CHECK(test4->Checkpoint()->hash.IsNull());
+
+    BOOST_CHECK(!CChainParams::SigNet()->Checkpoint());
+
+    const auto reg = CChainParams::RegTest();
+    BOOST_REQUIRE(reg->Checkpoint());
+    BOOST_CHECK_EQUAL(reg->Checkpoint()->height, 0);
+    BOOST_CHECK_EQUAL(reg->Checkpoint()->hash.GetHex(), "0f9188f13cb7b2c71f2a335e3a4fc328bf5beb436012afca590b1a11466e2206");
+}
+
 //! Test retrieval of valid assumeutxo values.
 BOOST_AUTO_TEST_CASE(test_assumeutxo)
 {

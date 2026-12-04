@@ -23,6 +23,12 @@
 #include <unordered_map>
 #include <vector>
 
+/** Optional historical checkpoint inherited from the XBTC reference release. */
+struct BlockCheckpoint {
+    int height;
+    uint256 hash;
+};
+
 struct AssumeutxoHash : public BaseHash<uint256> {
     explicit AssumeutxoHash(const uint256& hash) : BaseHash(hash) {}
 };
@@ -92,6 +98,7 @@ public:
     uint16_t GetDefaultPort() const { return nDefaultPort; }
     std::vector<int> GetAvailableSnapshotHeights() const;
 
+    const std::optional<BlockCheckpoint>& Checkpoint() const { return m_checkpoint; }
     const CBlock& GenesisBlock() const { return genesis; }
     /** Default value for -checkmempool and -checkblockindex argument */
     bool DefaultConsistencyChecks() const { return fDefaultConsistencyChecks; }
@@ -195,6 +202,7 @@ protected:
     std::string bech32_hrp;
     ChainType m_chain_type;
     CBlock genesis;
+    std::optional<BlockCheckpoint> m_checkpoint{};
     std::vector<uint8_t> vFixedSeeds;
     bool fDefaultConsistencyChecks;
     bool m_is_mockable_chain;

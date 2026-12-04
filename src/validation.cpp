@@ -4195,6 +4195,16 @@ static bool ContextualCheckBlockHeader(const CBlockHeader& block, BlockValidatio
     if (block.nBits != GetNextWorkRequired(pindexPrev, &block, consensusParams))
         return state.Invalid(BlockValidationResult::BLOCK_INVALID_HEADER, "bad-diffbits", "incorrect proof of work");
 
+    if (const auto& checkpoint = chainman.GetParams().Checkpoint(); chainman.m_options.checkpoints_enabled && checkpoint) {
+        const auto* indexed = chainman.m_blockman.LookupBlockIndex(checkpoint->hash);
+        if (indexed && nHeight < indexed->nHeight) {
+            return state.Invalid(BlockValidationResult::BLOCK_INVALID_HEADER, "bad-fork-prior-to-checkpoint");
+        }
+        if (nHeight == checkpoint->height && block.GetHash() != checkpoint->hash) {
+            return state.Invalid(BlockValidationResult::BLOCK_INVALID_HEADER, "checkpoint-mismatch");
+        }
+    }
+
     // Check timestamp against prev
     if (block.GetBlockTime() <= pindexPrev->GetMedianTimePast())
         return state.Invalid(BlockValidationResult::BLOCK_INVALID_HEADER, "time-too-old", "block's timestamp is too early");
