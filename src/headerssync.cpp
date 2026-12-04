@@ -1,4 +1,5 @@
 // Copyright (c) 2022-present The Bitcoin Core developers
+// Copyright (c) 2026-present The XBTC Core developers
 // Distributed under the MIT software license, see the accompanying
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
@@ -12,7 +13,7 @@
 
 // Our memory analysis in headerssync-params.py assumes this many bytes for a
 // CompressedHeader (we should re-calculate parameters if we compress further).
-static_assert(sizeof(CompressedHeader) == 48);
+static_assert(sizeof(CompressedHeader) == 136);
 
 HeadersSyncState::HeadersSyncState(NodeId id,
                                    const Consensus::Params& consensus_params,
@@ -25,6 +26,7 @@ HeadersSyncState::HeadersSyncState(NodeId id,
       m_consensus_params(consensus_params),
       m_params(params),
       m_chain_start(chain_start),
+      m_genesis(*Assert(chain_start.GetAncestor(0))),
       m_minimum_required_work(minimum_required_work),
       m_current_chain_work(chain_start.nChainWork),
       m_last_header_received(m_chain_start.GetBlockHeader()),
@@ -187,15 +189,12 @@ bool HeadersSyncState::ValidateAndProcessSingleHeader(const CBlockHeader& curren
     Assume(m_download_state == State::PRESYNC);
     if (m_download_state != State::PRESYNC) return false;
 
-    int next_height = m_current_height + 1;
-
-    // Verify that the difficulty isn't growing too fast; an adversary with
-    // limited hashing capability has a greater chance of producing a high
-    // work chain if they compress the work into as few blocks as possible,
-    // so don't let anyone give a chain that would violate the difficulty
-    // adjustment maximum.
-    if (!PermittedDifficultyTransition(m_consensus_params, next_height,
-                m_last_header_received.nBits, current.nBits)) {
+    if (!std::in_range<int>(m_current_height + 1)) return false;
+    const int next_height = static_cast<int>(m_current_height + 1);
+    if (current.m_header_v2 != m_consensus_params.IsBlake2bHeight(next_height) ||
+        (current.m_header_v2 && (current.m_height != next_height || (current.m_flags & 0xc0)))) return false;
+    if (GetNextWorkRequired(m_genesis, next_height - 1, m_last_header_received.nTime,
+                            m_last_header_received.nBits, current.nTime, m_consensus_params) != current.nBits) {
         LogDebug(BCLog::NET, "Initial headers sync aborted with peer=%d: invalid difficulty transition at height=%i (presync phase)\n", m_id, next_height);
         return false;
     }
@@ -225,7 +224,10 @@ bool HeadersSyncState::ValidateAndStoreRedownloadedHeader(const CBlockHeader& he
     Assume(m_download_state == State::REDOWNLOAD);
     if (m_download_state != State::REDOWNLOAD) return false;
 
-    int64_t next_height = m_redownload_buffer_last_height + 1;
+    if (!std::in_range<int>(m_redownload_buffer_last_height + 1)) return false;
+    const int next_height = static_cast<int>(m_redownload_buffer_last_height + 1);
+    if (header.m_header_v2 != m_consensus_params.IsBlake2bHeight(next_height) ||
+        (header.m_header_v2 && (header.m_height != next_height || (header.m_flags & 0xc0)))) return false;
 
     // Ensure that we're working on a header that connects to the chain we're
     // downloading.
@@ -234,16 +236,10 @@ bool HeadersSyncState::ValidateAndStoreRedownloadedHeader(const CBlockHeader& he
         return false;
     }
 
-    // Check that the difficulty adjustments are within our tolerance:
-    uint32_t previous_nBits{0};
-    if (!m_redownloaded_headers.empty()) {
-        previous_nBits = m_redownloaded_headers.back().nBits;
-    } else {
-        previous_nBits = m_chain_start.nBits;
-    }
-
-    if (!PermittedDifficultyTransition(m_consensus_params, next_height,
-                previous_nBits, header.nBits)) {
+    const CompressedHeader& previous = m_redownloaded_headers.empty() ?
+        static_cast<const CompressedHeader&>(m_chain_start) : m_redownloaded_headers.back();
+    if (GetNextWorkRequired(m_genesis, next_height - 1, previous.nTime,
+                            previous.nBits, header.nTime, m_consensus_params) != header.nBits) {
         LogDebug(BCLog::NET, "Initial headers sync aborted with peer=%d: invalid difficulty transition at height=%i (redownload phase)\n", m_id, next_height);
         return false;
     }
@@ -294,7 +290,8 @@ std::vector<CBlockHeader> HeadersSyncState::PopHeadersReadyForAcceptance()
 
     while (m_redownloaded_headers.size() > m_params.redownload_buffer_size ||
             (m_redownloaded_headers.size() > 0 && m_process_all_remaining_headers)) {
-        ret.emplace_back(m_redownloaded_headers.front().GetFullHeader(m_redownload_buffer_first_prev_hash));
+        const int height = static_cast<int>(m_redownload_buffer_last_height - std::ssize(m_redownloaded_headers) + 1);
+        ret.emplace_back(m_redownloaded_headers.front(), m_redownload_buffer_first_prev_hash, height);
         m_redownloaded_headers.pop_front();
         m_redownload_buffer_first_prev_hash = ret.back().GetHash();
     }
