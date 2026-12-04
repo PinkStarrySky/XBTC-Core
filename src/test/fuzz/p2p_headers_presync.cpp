@@ -9,6 +9,7 @@
 #include <net_processing.h>
 #include <netmessagemaker.h>
 #include <node/peerman_args.h>
+#include <pow.h>
 #include <test/fuzz/FuzzedDataProvider.h>
 #include <test/fuzz/fuzz.h>
 #include <test/fuzz/util.h>
@@ -100,36 +101,31 @@ void HeadersSyncSetup::SendMessage(FuzzedDataProvider& fuzzed_data_provider, CSe
     m_node.peerman->SendMessages(connection);
 }
 
-CBlockHeader ConsumeHeader(FuzzedDataProvider& fuzzed_data_provider, const uint256& prev_hash, uint32_t prev_nbits)
+CBlockHeader ConsumeHeader(FuzzedDataProvider& fuzzed_data_provider, const CBlockHeader& prev,
+                           const CBlockIndex& genesis, const Consensus::Params& consensus)
 {
     CBlockHeader header;
-    header.nNonce = 0;
-    // Either use the previous difficulty or let the fuzzer choose. The upper target in the
-    // range comes from the bits value of the genesis block, which is 0x1d00ffff. The lower
-    // target comes from the bits value of mainnet block 840000, which is 0x17034219.
-    // Calling lower_target.SetCompact(0x17034219) and upper_target.SetCompact(0x1d00ffff)
-    // should return the values below.
-    //
-    // RPC commands to verify:
-    // getblockheader 000000000019d6689c085ae165831e934ff763ae46a2a6c172b3f1b60a8ce26f
-    // getblockheader 0000000000000000000320283a032748cef8227873ff4872689bf23f1cda83a5
+    header.m_header_v2 = true;
+    header.m_height = prev.m_height + 1;
+    header.m_txcount = 1;
+    header.nTime = prev.nTime + fuzzed_data_provider.ConsumeIntegralInRange<uint32_t>(1, 2 * consensus.nPowTargetSpacing);
+    header.hashPrevBlock = prev.GetHash();
+    header.nVersion = fuzzed_data_provider.ConsumeIntegral<int32_t>() & ~CBlockHeader::VERSION_HEADER_V2_FLAG;
     if (fuzzed_data_provider.ConsumeBool()) {
-        header.nBits = prev_nbits;
+        header.nBits = GetNextWorkRequired(genesis, prev.m_height, prev.nTime, prev.nBits, header.nTime, consensus);
     } else {
-        arith_uint256 lower_target = UintToArith256(uint256{"0000000000000000000342190000000000000000000000000000000000000000"});
-        arith_uint256 upper_target = UintToArith256(uint256{"00000000ffff0000000000000000000000000000000000000000000000000000"});
-        arith_uint256 target = ConsumeArithUInt256InRange(fuzzed_data_provider, lower_target, upper_target);
-        header.nBits = target.GetCompact();
+        // Bound claimed work so that even 1,600 headers remain below the test threshold.
+        const arith_uint256 lower_target{arith_uint256{1} << 180};
+        const arith_uint256 upper_target{UintToArith256(consensus.powLimit)};
+        header.nBits = ConsumeArithUInt256InRange(fuzzed_data_provider, lower_target, upper_target).GetCompact();
     }
-    header.nTime = TicksSinceEpoch<std::chrono::seconds>(ConsumeTime(fuzzed_data_provider));
-    header.hashPrevBlock = prev_hash;
-    header.nVersion = fuzzed_data_provider.ConsumeIntegral<int32_t>();
     return header;
 }
 
-CBlock ConsumeBlock(FuzzedDataProvider& fuzzed_data_provider, const uint256& prev_hash, uint32_t prev_nbits)
+CBlock ConsumeBlock(FuzzedDataProvider& fuzzed_data_provider, const CBlockHeader& prev,
+                    const CBlockIndex& genesis, const Consensus::Params& consensus)
 {
-    auto header = ConsumeHeader(fuzzed_data_provider, prev_hash, prev_nbits);
+    auto header = ConsumeHeader(fuzzed_data_provider, prev, genesis, consensus);
     // In order to reach the headers acceptance logic, the block is
     // constructed in a way that will pass the mutation checks.
     CBlock block{header};
@@ -171,7 +167,9 @@ FUZZ_TARGET(p2p_headers_presync, .init = initialize)
 
     ChainstateManager& chainman = *g_testing_setup->m_node.chainman;
     CBlockHeader base{chainman.GetParams().GenesisBlock()};
-    const FakeNodeClock clock{base.Time()};
+    const CBlockIndex& genesis{*WITH_LOCK(cs_main, return chainman.ActiveChain().Genesis())};
+    // Every bounded sequence of generated timestamps fits before this clock.
+    const FakeNodeClock clock{base.Time() + std::chrono::hours{24 * 32}};
 
     LOCK(NetEventsInterface::g_msgproc_mutex);
 
@@ -185,7 +183,7 @@ FUZZ_TARGET(p2p_headers_presync, .init = initialize)
 
     LIMITED_WHILE (fuzzed_data_provider.ConsumeBool(), 100) {
         auto finalized_block = [&]() {
-            CBlock block = ConsumeBlock(fuzzed_data_provider, base.GetHash(), base.nBits);
+            CBlock block = ConsumeBlock(fuzzed_data_provider, base, genesis, chainman.GetConsensus());
             FinalizeHeader(block, chainman);
             return block;
         };
@@ -198,7 +196,7 @@ FUZZ_TARGET(p2p_headers_presync, .init = initialize)
                 std::vector<CBlock> headers;
                 headers.resize(FUZZ_MAX_HEADERS_RESULTS);
                 for (CBlock& header : headers) {
-                    header = ConsumeHeader(fuzzed_data_provider, base.GetHash(), base.nBits);
+                    header = ConsumeHeader(fuzzed_data_provider, base, genesis, chainman.GetConsensus());
                     FinalizeHeader(header, chainman);
                     base = header;
                 }
