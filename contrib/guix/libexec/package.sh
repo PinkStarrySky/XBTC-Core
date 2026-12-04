@@ -88,7 +88,7 @@ set -o errexit -o pipefail
         *mingw*)
             # Make the installer
             cmake -D BIN_DIR="${INSTALLPATH}/bin" -D LIBEXEC_DIR="${INSTALLPATH}/libexec" -P build/GenerateWindowsInstaller.cmake
-            mv build/bitcoin-win64-setup.exe "${OUTDIR}/${DISTNAME}-win64-setup-unsigned.exe"
+            mv build/xbtc-win64-setup.exe "${OUTDIR}/${DISTNAME}-win64-setup-unsigned.exe"
 
             cp -rf --target-directory=. contrib/windeploy
             (
