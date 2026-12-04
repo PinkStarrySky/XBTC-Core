@@ -16,7 +16,8 @@ from pathlib import Path
 
 class ToolUtils(BitcoinTestFramework):
     def set_test_params(self):
-        self.num_nodes = 0  # No node/datadir needed
+        self.num_nodes = 0  # Offline tools only.
+        self.setup_clean_chain = True
 
     def setup_network(self):
         pass

@@ -1,7 +1,7 @@
 {
   "chain": "signet",
   "test_chain": true,
-  "genesis": "00000008819873e925422c1ff0f99f7cc9bbb232af63a077a480a3633bee1ef6",
+  "genesis": "000000b32cd760937a57e89f109e39320d6d2f70dfa39db5a5151a23629475f0",
   "subsidy_halving_interval": 210000,
   "signet": {
     "challenge": "512102f7561d208dd9ae99bf497273e16f389bdbd6c4742ddb8e6b216e64fa2928ad8f51ae"
@@ -9,7 +9,8 @@
   "pow": {
     "limit": "00000377ae000000000000000000000000000000000000000000000000000000",
     "target_spacing": 600,
-    "difficulty_retarget_interval": 2016,
+    "difficulty_retarget_interval": 1,
+    "asert_half_life": 172800,
     "mindiff_blocks": "no"
   },
   "net": {

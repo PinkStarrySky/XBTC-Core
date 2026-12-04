@@ -1,25 +1,21 @@
 {
   "chain": "main",
   "test_chain": false,
-  "genesis": "000000000019d6689c085ae165831e934ff763ae46a2a6c172b3f1b60a8ce26f",
+  "genesis": "00000ff9aecbde095b1baaae5f725db579251deb1e83f30c1aa5c5afd0cd6815",
   "subsidy_halving_interval": 210000,
   "pow": {
-    "limit": "00000000ffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+    "limit": "0000ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
     "target_spacing": 600,
-    "difficulty_retarget_interval": 2016,
+    "difficulty_retarget_interval": 1,
+    "asert_half_life": 172800,
     "mindiff_blocks": "no"
   },
   "net": {
-    "default_port": 8333,
-    "magic": "f9beb4d9",
+    "default_port": 8555,
+    "magic": "58424321",
     "dns_seeds": [
-      "dnsseed.bluematt.me.",
-      "seed.bitcoin.jonasschnelli.ch.",
-      "seed.btc.petertodd.net.",
-      "seed.bitcoin.sprovoost.nl.",
-      "dnsseed.emzy.de.",
-      "seed.bitcoin.wiz.biz.",
-      "seed.mainnet.achownodes.xyz."
+      "46.7.6.219",
+      "5.9.134.214"
     ]
   },
   "addresses": {

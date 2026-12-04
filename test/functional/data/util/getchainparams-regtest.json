@@ -1,7 +1,7 @@
 {
   "chain": "regtest",
   "test_chain": true,
-  "genesis": "0f9188f13cb7b2c71f2a335e3a4fc328bf5beb436012afca590b1a11466e2206",
+  "genesis": "68695de196859881d3687c6e78859c63bad530020a9555289418b43d9c799dd2",
   "subsidy_halving_interval": 150,
   "pow": {
     "limit": "7fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
@@ -10,7 +10,6 @@
     "default_port": 18444,
     "magic": "fabfb5da",
     "dns_seeds": [
-      "dummySeed.invalid."
     ]
   },
   "addresses": {
