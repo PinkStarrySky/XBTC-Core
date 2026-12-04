@@ -1013,9 +1013,12 @@ class PSBTTest(BitcoinTestFramework):
         self.generate(self.nodes[0], 6)[0]
 
         # Create a psbt spending outputs from nodes 1 and 2
-        psbt_orig = self.nodes[0].createpsbt([utxo1, utxo2], {self.nodes[0].getnewaddress():25.999})
+        outputs = {self.nodes[0].getnewaddress():25.999}
+        psbt_default = self.nodes[0].createpsbt([utxo1, utxo2], outputs)
+        assert_equal(self.nodes[0].decodepsbt(psbt_default)["psbt_version"], 0)
+        psbt_orig = self.nodes[0].createpsbt([utxo1, utxo2], outputs, psbt_version=2)
 
-        # Check that the default psbt version is 2
+        # Explicit version 2 retains its per-input and per-output fields.
         assert_equal(self.nodes[0].decodepsbt(psbt_orig)["psbt_version"], 2)
 
         # Update psbts, should only have data for one input and not the other

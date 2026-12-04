@@ -1736,7 +1736,7 @@ static RPCMethod createpsbt()
                 Cat<std::vector<RPCArg>>(
                     CreateTxDoc(),
                     {
-                        {"psbt_version", RPCArg::Type::NUM, RPCArg::Default{2}, "The PSBT version number to use."},
+                        {"psbt_version", RPCArg::Type::NUM, RPCArg::Default{DEFAULT_PSBT_VERSION}, "The PSBT version number to use."},
                     }
                 ),
                 RPCResult{
@@ -1754,7 +1754,7 @@ static RPCMethod createpsbt()
     CMutableTransaction rawTx = ConstructTransaction(request.params[0], request.params[1], request.params[2], rbf, self.Arg<uint32_t>("version"));
 
     // Make a blank psbt
-    uint32_t psbt_version = 2;
+    uint32_t psbt_version = DEFAULT_PSBT_VERSION;
     if (!request.params[5].isNull()) {
         psbt_version = request.params[5].getInt<uint32_t>();
     }
@@ -1789,7 +1789,7 @@ static RPCMethod converttopsbt()
                         "This boolean should reflect whether the transaction has inputs\n"
                         "(e.g. fully valid, or on-chain transactions), if known by the caller."
                     },
-                    {"psbt_version", RPCArg::Type::NUM, RPCArg::Default{2}, "The PSBT version number to use."},
+                    {"psbt_version", RPCArg::Type::NUM, RPCArg::Default{DEFAULT_PSBT_VERSION}, "The PSBT version number to use."},
                 },
                 RPCResult{
                     RPCResult::Type::STR, "", "The resulting raw transaction (base64-encoded string)"
@@ -1823,7 +1823,7 @@ static RPCMethod converttopsbt()
     }
 
     // Make a blank psbt
-    uint32_t psbt_version = 2;
+    uint32_t psbt_version = DEFAULT_PSBT_VERSION;
     if (!request.params[3].isNull()) {
         psbt_version = request.params[3].getInt<uint32_t>();
     }

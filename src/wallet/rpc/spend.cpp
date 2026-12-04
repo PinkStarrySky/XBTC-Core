@@ -109,7 +109,7 @@ static UniValue FinishTransaction(const std::shared_ptr<CWallet> pwallet, const 
     }
 
     // Make a blank psbt
-    PartiallySignedTransaction psbtx(rawTx, /*version=*/2);
+    PartiallySignedTransaction psbtx(rawTx);
 
     // First fill transaction with our data without signing,
     // so external signers are not asked to sign more than once.
@@ -1003,7 +1003,7 @@ static RPCMethod bumpfee_helper(std::string method_name)
                                                                                                                             "original change output. The change output’s amount can increase if bumping the transaction "
                                                                                                                             "adds new inputs, otherwise it will decrease. Cannot be used in combination with the 'outputs' option."},
                 },
-                want_psbt ? std::vector<RPCArg>{{"psbt_version", RPCArg::Type::NUM, RPCArg::Default(2), "The PSBT version number to use."}} : std::vector<RPCArg>()
+                want_psbt ? std::vector<RPCArg>{{"psbt_version", RPCArg::Type::NUM, RPCArg::Default{DEFAULT_PSBT_VERSION}, "The PSBT version number to use."}} : std::vector<RPCArg>()
                 ),
                 RPCArgOptions{.oneline_description="options"}},
         },
@@ -1043,7 +1043,7 @@ static RPCMethod bumpfee_helper(std::string method_name)
 
     std::optional<uint32_t> original_change_index;
 
-    uint32_t psbt_version = 2;
+    uint32_t psbt_version = DEFAULT_PSBT_VERSION;
 
     if (!request.params[1].isNull()) {
         UniValue options = request.params[1];
@@ -1721,7 +1721,7 @@ RPCMethod walletcreatefundedpsbt()
                         RPCArgOptions{.oneline_description="options"}},
                     {"bip32derivs", RPCArg::Type::BOOL, RPCArg::Default{true}, "Include BIP 32 derivation paths for public keys if we know them"},
                     {"version", RPCArg::Type::NUM, RPCArg::Default{DEFAULT_WALLET_TX_VERSION}, "Transaction version"},
-                    {"psbt_version", RPCArg::Type::NUM, RPCArg::Default(2), "The PSBT version number to use."},
+                    {"psbt_version", RPCArg::Type::NUM, RPCArg::Default{DEFAULT_PSBT_VERSION}, "The PSBT version number to use."},
                 },
                 RPCResult{
                     RPCResult::Type::OBJ, "", "",
@@ -1771,7 +1771,7 @@ RPCMethod walletcreatefundedpsbt()
     auto txr = FundTransaction(wallet, rawTx, recipients, options, coin_control, /*override_min_fee=*/true);
 
     // Make a blank psbt
-    uint32_t psbt_version = 2;
+    uint32_t psbt_version = DEFAULT_PSBT_VERSION;
     if (!request.params[6].isNull()) {
         psbt_version = request.params[6].getInt<int>();
     }

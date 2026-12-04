@@ -95,6 +95,8 @@ inline constexpr std::streamsize MAX_FILE_SIZE_PSBT{100'000'000}; // 100 MB
 
 // PSBT version number
 inline constexpr uint32_t PSBT_HIGHEST_VERSION = 2;
+// The current Bitcoin Knots Cash release can exchange PSBTv0.
+inline constexpr uint32_t DEFAULT_PSBT_VERSION = 0;
 
 /** A structure for PSBT proprietary types */
 struct PSBTProprietary
@@ -1266,7 +1268,7 @@ public:
     std::optional<uint32_t> ComputeTimeLock() const;
     std::optional<CMutableTransaction> GetUnsignedTx() const;
     std::optional<Txid> GetUniqueID() const;
-    explicit PartiallySignedTransaction(const CMutableTransaction& tx, uint32_t version = 2);
+    explicit PartiallySignedTransaction(const CMutableTransaction& tx, uint32_t version = DEFAULT_PSBT_VERSION);
 
     template <typename Stream>
     inline void Serialize(Stream& s) const {
