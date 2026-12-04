@@ -96,6 +96,11 @@ public:
     const Consensus::Params& GetConsensus() const { return consensus; }
     const MessageStartChars& MessageStart() const { return pchMessageStart; }
     uint16_t GetDefaultPort() const { return nDefaultPort; }
+    uint16_t DefaultOnionPort(uint16_t bind_port) const
+    {
+        // The conventional P2P port plus one is occupied by RPC on XBTC mainnet.
+        return bind_port + (m_chain_type == ChainType::MAIN && bind_port == nDefaultPort ? 2 : 1);
+    }
     std::vector<int> GetAvailableSnapshotHeights() const;
 
     const std::optional<BlockCheckpoint>& Checkpoint() const { return m_checkpoint; }
