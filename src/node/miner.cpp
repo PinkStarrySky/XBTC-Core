@@ -1,5 +1,6 @@
 // Copyright (c) 2009-2010 Satoshi Nakamoto
 // Copyright (c) 2009-present The Bitcoin Core developers
+// Copyright (c) 2026-present The XBTC Core developers
 // Distributed under the MIT software license, see the accompanying
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
@@ -64,13 +65,6 @@ int64_t GetMinimumTime(const CBlockIndex* pindexPrev, const int64_t difficulty_a
     if (height % difficulty_adjustment_interval == 0) {
         min_time = std::max<int64_t>(min_time, pindexPrev->GetBlockTime() - MAX_TIMEWARP);
     }
-    // Account for the BIP54 Murch-Zawy rule on all networks: the last block of
-    // a difficulty adjustment period may not be earlier than its first block.
-    if (height % difficulty_adjustment_interval == difficulty_adjustment_interval - 1) {
-        const int first_height{height - static_cast<int>(difficulty_adjustment_interval) + 1};
-        const CBlockIndex* first_block{Assert(pindexPrev->GetAncestor(first_height))};
-        min_time = std::max<int64_t>(min_time, first_block->GetBlockTime());
-    }
     return min_time;
 }
 
@@ -94,8 +88,11 @@ int64_t UpdateTime(CBlockHeader* pblock, const Consensus::Params& consensusParam
 
 void RegenerateCommitments(CBlock& block, ChainstateManager& chainman)
 {
+    if (block.m_header_v2) block.m_txcount = block.vtx.size();
     CMutableTransaction tx{*block.vtx.at(0)};
-    tx.vout.erase(tx.vout.begin() + GetWitnessCommitmentIndex(block));
+    if (const int index = GetWitnessCommitmentIndex(block); index != NO_WITNESS_COMMITMENT) {
+        tx.vout.erase(tx.vout.begin() + index);
+    }
     block.vtx.at(0) = MakeTransactionRef(tx);
 
     const CBlockIndex* prev_block = WITH_LOCK(::cs_main, return chainman.m_blockman.LookupBlockIndex(block.hashPrevBlock));
@@ -148,6 +145,14 @@ std::unique_ptr<CBlockTemplate> BlockAssembler::CreateNewBlock()
     assert(pindexPrev != nullptr);
     nHeight = pindexPrev->nHeight + 1;
 
+    const auto& consensus = chainparams.GetConsensus();
+    pblock->m_header_v2 = consensus.IsBlake2bHeight(nHeight);
+    pblock->m_height = pblock->m_header_v2 ? nHeight : 0;
+    m_effective_max_weight = *m_options.block_max_weight;
+    if (consensus.RdtsActiveAt(nHeight, pindexPrev->GetMedianTimePast())) {
+        m_effective_max_weight = std::min<uint64_t>(m_effective_max_weight, REDUCED_DATA_MAX_BLOCK_WEIGHT);
+    }
+
     pblock->nVersion = m_chainstate.m_chainman.m_versionbitscache.ComputeBlockVersion(pindexPrev, chainparams.GetConsensus());
     // -regtest only: allow overriding block.nVersion with
     // -blockversion=N to test forking scenarios
@@ -195,6 +200,9 @@ std::unique_ptr<CBlockTemplate> BlockAssembler::CreateNewBlock()
     // increasing its length would reduce the space they can use and may break
     // existing clients.
     coinbaseTx.vin[0].scriptSig = CScript() << nHeight;
+    if (nHeight == consensus.Blake2bHeight && !consensus.Blake2bHeadline.empty()) {
+        coinbaseTx.vin[0].scriptSig << consensus.Blake2bHeadline;
+    }
     // Set script_sig_prefix here, so IPC mining clients are not affected by
     // the optional scriptSig padding below. They provide their own extraNonce,
     // and in a typical setup a pool name or realistic extraNonce already makes
@@ -230,6 +238,7 @@ std::unique_ptr<CBlockTemplate> BlockAssembler::CreateNewBlock()
     LogDebug(BCLog::MINING, "CreateNewBlock(): block weight: %u txs: %u fees: %ld sigops %d\n", GetBlockWeight(*pblock), nBlockTx, nFees, nBlockSigOpsCost);
 
     // Fill in header
+    pblock->m_txcount = pblock->m_header_v2 ? pblock->vtx.size() : 0;
     pblock->hashPrevBlock  = pindexPrev->GetBlockHash();
     UpdateTime(pblock, chainparams.GetConsensus(), pindexPrev);
     pblock->nBits          = GetNextWorkRequired(pindexPrev, pblock, chainparams.GetConsensus());
@@ -254,7 +263,7 @@ bool BlockAssembler::TestChunkBlockLimits(int64_t chunk_weight, int64_t chunk_si
 {
     // block_max_weight has been flattened before block assembly limit checks.
     Assert(m_options.block_max_weight);
-    if (nBlockWeight + chunk_weight >= m_options.block_max_weight) {
+    if (nBlockWeight + chunk_weight >= m_effective_max_weight) {
         return false;
     }
     if (nBlockSigOpsCost + chunk_sigops_cost >= MAX_BLOCK_SIGOPS_COST) {
@@ -332,7 +341,7 @@ void BlockAssembler::addChunks()
             // block_max_weight has been flattened before block assembly limit checks.
             Assert(m_options.block_max_weight);
             if (nConsecutiveFailed > MAX_CONSECUTIVE_FAILURES && nBlockWeight +
-                    BLOCK_FULL_ENOUGH_WEIGHT_DELTA > *m_options.block_max_weight) {
+                    BLOCK_FULL_ENOUGH_WEIGHT_DELTA > m_effective_max_weight) {
                 // Give up if we're close to full and haven't succeeded in a while
                 return;
             }
@@ -360,7 +369,7 @@ void AddMerkleRootAndCoinbase(CBlock& block, CTransactionRef coinbase, uint32_t 
     } else {
         block.vtx[0] = coinbase;
     }
-    block.nVersion = version;
+    block.nVersion = version & ~CBlockHeader::VERSION_HEADER_V2_FLAG;
     block.nTime = timestamp;
     block.nNonce = nonce;
     block.hashMerkleRoot = BlockMerkleRoot(block);

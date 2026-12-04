@@ -1,5 +1,6 @@
 // Copyright (c) 2009-2010 Satoshi Nakamoto
 // Copyright (c) 2009-present The Bitcoin Core developers
+// Copyright (c) 2026-present The XBTC Core developers
 // Distributed under the MIT software license, see the accompanying
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
@@ -71,6 +72,7 @@ private:
 
     // Chain context for the block
     int nHeight;
+    uint64_t m_effective_max_weight;
     int64_t m_lock_time_cutoff;
 
     const CChainParams& chainparams;

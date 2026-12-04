@@ -1,4 +1,5 @@
 // Copyright (c) 2009-present The Bitcoin Core developers
+// Copyright (c) 2026-present The XBTC Core developers
 // Distributed under the MIT software license, see the accompanying
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
@@ -180,9 +181,10 @@ static int GetChainParams(const std::vector<std::string>& args, std::string& str
         pow.pushKV("limit", consensus.powLimit.ToString());
         if (!consensus.fPowNoRetargeting) {
             pow.pushKV("target_spacing", TicksSeconds(consensus.PowTargetSpacing()));
-            pow.pushKV("difficulty_retarget_interval", consensus.DifficultyAdjustmentInterval());
+            pow.pushKV("difficulty_retarget_interval", 1);
+            pow.pushKV("asert_half_life", consensus.nASERTHalfLife);
             std::string mindiff_blocks = (consensus.fPowAllowMinDifficultyBlocks ?
-                  (consensus.enforce_BIP94 ? "bip94" : "yes") : "no");
+                  "yes" : "no");
             pow.pushKV("mindiff_blocks", mindiff_blocks);
         }
         result.pushKV("pow", pow);
