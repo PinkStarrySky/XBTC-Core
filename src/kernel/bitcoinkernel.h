@@ -1977,8 +1977,8 @@ BITCOINKERNEL_API void btck_block_hash_destroy(btck_BlockHash* block_hash);
 /**
  * @brief Create a btck_BlockHeader from serialized data.
  *
- * @param[in] raw_block_header      Non-null, serialized header data (80 bytes)
- * @param[in] raw_block_header_len  Length of serialized header (must be 80)
+ * @param[in] raw_block_header      Non-null, serialized header data
+ * @param[in] raw_block_header_len  Length of serialized header (80 or 164 bytes)
  * @return                          btck_BlockHeader, or null on error.
  */
 BITCOINKERNEL_API btck_BlockHeader* BITCOINKERNEL_WARN_UNUSED_RESULT btck_block_header_create(
@@ -2053,11 +2053,15 @@ BITCOINKERNEL_API uint32_t btck_block_header_get_nonce(
  * This is consensus serialization that is also used for the P2P network.
  *
  * @param[in] header    Non-null.
- * @param[out] output   The serialized block header (80 bytes).
- * @return              0 on success.
+ * @param[out] output   An 80-byte buffer for a legacy header.
+ * @return              0 on success, -1 for extended headers or on error.
  */
 BITCOINKERNEL_API int BITCOINKERNEL_WARN_UNUSED_RESULT btck_block_header_to_bytes(
     const btck_BlockHeader* header, unsigned char output[80]) BITCOINKERNEL_ARG_NONNULL(1, 2);
+
+/** Write the complete consensus serialization of a legacy or extended header. */
+BITCOINKERNEL_API int BITCOINKERNEL_WARN_UNUSED_RESULT btck_block_header_write(
+    const btck_BlockHeader* header, btck_WriteBytes writer, void* user_data) BITCOINKERNEL_ARG_NONNULL(1, 2);
 
 /**
  * Destroy the btck_BlockHeader.
