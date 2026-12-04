@@ -21,10 +21,13 @@ import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "test" / "functional"))
 from test_framework.blocktools import add_witness_commitment, create_block, create_coinbase
+from test_framework.descriptors import descsum_create
 from test_framework.key import ECKey, compute_xonly_pubkey, sign_schnorr
-from test_framework.messages import COutPoint, CTransaction, CTxIn, CTxInWitness, CTxOut
+from test_framework.messages import COutPoint, CTransaction, CTxIn, CTxInWitness, CTxOut, from_binary
+from test_framework.psbt import PSBT, PSBT_IN_NON_WITNESS_UTXO, PSBT_IN_SIGHASH_TYPE
 from test_framework.script import CScript, OP_1, OP_CHECKSIG, OP_2, OP_DROP, OP_ELSE, OP_ENDIF, OP_IF, OP_NOP, OP_RETURN, OP_TRUE, taproot_construct
 from test_framework.script_util import PAY_TO_ANCHOR, script_to_p2sh_script, script_to_p2wsh_script
+from test_framework.wallet_util import bytes_to_wif
 
 GENESIS = int("68695de196859881d3687c6e78859c63bad530020a9555289418b43d9c799dd2", 16)
 START = 1758009600
@@ -238,6 +241,35 @@ def run(rpc, warm_tip, old, new, cases, strict_post_expiry):
     return tests
 
 
+def exchange_psbts(reference, candidate, coinbase, witness_v0_index):
+    key, _ = signing_cases()
+    descriptor = descsum_create(f"wsh(pk({bytes_to_wif(key.get_bytes())}))")
+    unsigned = spend([(coinbase, witness_v0_index, [], b"")])
+    raw = unsigned.serialize_without_witness().hex()
+    psbt = PSBT.from_base64(candidate("converttopsbt", raw))
+    assert psbt.version == 0
+    assert PSBT.from_base64(candidate("converttopsbt", raw, False, False, 2)).version == 2
+    psbt.i[0].map[PSBT_IN_NON_WITNESS_UTXO] = coinbase.serialize()
+    for signer, finalizer, hash_type, expected in (
+        (reference, candidate, None, 0x21),
+        (candidate, reference, None, 0x21),
+        (candidate, reference, "ALL", 0x01),
+        (candidate, candidate, "ALL", 0x01),
+    ):
+        partial = signer("descriptorprocesspsbt", psbt.to_base64(), [descriptor], hash_type, False, False)["psbt"]
+        if expected == 0x21:
+            assert PSBT.from_base64(partial).i[0].map[PSBT_IN_SIGHASH_TYPE] == expected.to_bytes(4, "little")
+        signed = finalizer("finalizepsbt", partial)
+        assert signed["complete"]
+        tx = from_binary(CTransaction, bytes.fromhex(signed["hex"]))
+        assert tx.wit.vtxinwit[0].scriptWitness.stack[0][-1] == expected
+        header = candidate("getblockheader", candidate("getbestblockhash"))
+        block = make_block(int(header["hash"], 16), header["height"] + 1, header["time"] + 1, [tx])
+        for node in (reference, candidate):
+            assert node("getblocktemplate", {"mode": "proposal", "data": block.serialize().hex()}) is None
+    print("Both implementations finalized each other's Unified PSBTs; reference finalized candidate's explicit legacy signature", flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('work_dir', type=Path)
@@ -274,10 +306,14 @@ def main():
         prev = b.hash_int
         if h == 1: old = b.vtx[0]
         if h == 2: new = b.vtx[0]
-    for i, executable in enumerate((args.reference, args.candidate)):
-        with regtest(executable.resolve(), root / f"node-{i}", blocks, 44381+i) as rpc:
+    with contextlib.ExitStack() as stack:
+        nodes = []
+        for i, executable in enumerate((args.reference, args.candidate)):
+            rpc = stack.enter_context(regtest(executable.resolve(), root / f"node-{i}", blocks, 44381+i))
             tests = run(rpc, b, old, new, cases, strict_post_expiry=(i == 0))
             print(executable.name, len(tests), "proposal cases passed; expiry, reorg and verifychain passed", flush=True)
+            nodes.append(rpc)
+        exchange_psbts(*nodes, new, 2 + len(cases))
 
 
 if __name__ == "__main__":
