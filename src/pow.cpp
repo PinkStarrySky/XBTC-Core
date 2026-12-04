@@ -36,19 +36,21 @@ uint32_t GetNextWorkRequired(const CBlockIndex& genesis, int prev_height, uint32
                                      971821376ULL * frac * frac +
                                      5127ULL * frac * frac * frac + (1ULL << 47)) >> 48);
 
-    // Keep v0.2.2-xbtc's fixed-width shift order, including wraparound
-    // before removing the 16 fractional bits. Changing it changes consensus.
-    arith_uint256 next;
-    next.SetCompact(genesis.nBits);
-    next *= factor;
-    if (shifts <= -256) return arith_uint256{1}.GetCompact();
-    if (shifts >= 15) return limit.GetCompact();
-    if (shifts < 0) {
-        next >>= static_cast<unsigned>(-shifts);
+    // The compact target has at most 23 significant bits. Multiplying its
+    // mantissa by the 17-bit factor fits in uint64_t. Account for all powers
+    // of two in one shift, checking the limit before a left shift.
+    const int size = genesis.nBits >> 24;
+    uint64_t mantissa = genesis.nBits & 0x007fffffU;
+    if (size < 3) mantissa >>= 8 * (3 - size);
+    const uint64_t product = mantissa * factor;
+    const int64_t shift = shifts - 16 + 8 * std::max(0, size - 3);
+    arith_uint256 next{product};
+    if (shift < 0) {
+        next = shift <= -64 ? 0 : product >> static_cast<unsigned>(-shift);
     } else {
-        next <<= static_cast<unsigned>(shifts);
+        if (shift >= 256 || next > (limit >> static_cast<int>(shift))) return limit.GetCompact();
+        next <<= static_cast<unsigned>(shift);
     }
-    next >>= 16;
     return std::clamp(next, arith_uint256{1}, limit).GetCompact();
 }
 

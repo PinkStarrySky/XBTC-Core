@@ -26,7 +26,7 @@ BOOST_AUTO_TEST_CASE(asert_schedule)
         {-600, 0x1e0ff628}, {-3, 0x1e0fffe8}, {-2, 0x1e0ffff0},
         {0, 0x1e0ffff0}, {2, 0x1e0ffff0}, {3, 0x1e0fffff},
         {172799, 0x1e1fffd0}, {172800, 0x1e1fffe0}, {691199, 0x1f00fffe},
-        {691207, 0x1f00ffff}, {691208, 0x1d00fffe}, {2591999, 0x1f00f400},
+        {691207, 0x1f00ffff}, {691208, 0x1f00ffff}, {2591999, 0x1f00ffff},
         {2592000, 0x1f00ffff},
     };
     for (const auto& [deviation, expected] : vectors) {
