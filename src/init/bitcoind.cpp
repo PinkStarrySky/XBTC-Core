@@ -19,7 +19,7 @@ using node::NodeContext;
 
 namespace init {
 namespace {
-const char* EXE_NAME = "bitcoind";
+const char* EXE_NAME = "xbtcd";
 
 class BitcoindInit : public interfaces::Init
 {

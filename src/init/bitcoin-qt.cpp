@@ -17,7 +17,7 @@
 
 namespace init {
 namespace {
-const char* EXE_NAME = "bitcoin-qt";
+const char* EXE_NAME = "xbtc-qt";
 
 class BitcoinQtInit : public interfaces::Init
 {
