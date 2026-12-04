@@ -1551,9 +1551,11 @@ RPCMethod getblockchaininfo()
 
 namespace {
 const std::vector<RPCResult> RPCHelpForDeployment{
-    {RPCResult::Type::STR, "type", "one of \"buried\", \"bip9\""},
+    {RPCResult::Type::STR, "type", "one of \"buried\", \"bip9\", \"flagday\""},
     {RPCResult::Type::NUM, "height", /*optional=*/true, "height of the first block which the rules are or will be enforced (only for \"buried\" type, or \"bip9\" type with \"active\" status)"},
-    {RPCResult::Type::BOOL, "active", "true if the rules are enforced for the mempool and the next block"},
+    {RPCResult::Type::NUM_TIME, "expiry_time", /*optional=*/true, "parent median-time-past at which a flag-day deployment expires"},
+    {RPCResult::Type::BOOL, "active", "true if the deployment is active for the next block"},
+
     {RPCResult::Type::OBJ, "bip9", /*optional=*/true, "status of bip9 softforks (only for \"bip9\" type)",
     {
         {RPCResult::Type::NUM, "bit", /*optional=*/true, "the bit (0-28) in the block version field used to signal this softfork (only for \"started\" and \"locked_in\" status)"},
@@ -1575,6 +1577,23 @@ const std::vector<RPCResult> RPCHelpForDeployment{
     }},
 };
 
+void RdtsFlagDayDescPushBack(const CBlockIndex* blockindex, UniValue& softforks, const ChainstateManager& chainman)
+{
+    const Consensus::Params& params{chainman.GetConsensus()};
+    if (params.Blake2bHeight == std::numeric_limits<int>::max() ||
+        params.RdtsExpiryTime == std::numeric_limits<int64_t>::min()) return;
+
+    UniValue rv(UniValue::VOBJ);
+    rv.pushKV("type", "flagday");
+    rv.pushKV("height", params.RdtsActivationHeight());
+    rv.pushKV("expiry_time", params.RdtsExpiryTime);
+    // "active" describes the NEXT block, as the versionbits entries do, so the
+    // queried block is that block's parent and its median-time-past is exactly
+    // the parent median-time-past RdtsActiveAt expects.
+    rv.pushKV("active", params.RdtsActiveAt(blockindex->nHeight + 1, blockindex->GetMedianTimePast()));
+    softforks.pushKV("reduced_data", std::move(rv));
+}
+
 UniValue DeploymentInfo(const CBlockIndex* blockindex, const ChainstateManager& chainman)
 {
     UniValue softforks(UniValue::VOBJ);
@@ -1583,6 +1602,8 @@ UniValue DeploymentInfo(const CBlockIndex* blockindex, const ChainstateManager& 
     SoftForkDescPushBack(blockindex, softforks, chainman, Consensus::DEPLOYMENT_CLTV);
     SoftForkDescPushBack(blockindex, softforks, chainman, Consensus::DEPLOYMENT_CSV);
     SoftForkDescPushBack(blockindex, softforks, chainman, Consensus::DEPLOYMENT_SEGWIT);
+    SoftForkDescPushBack(blockindex, softforks, chainman, Consensus::DEPLOYMENT_TAPROOT);
+    RdtsFlagDayDescPushBack(blockindex, softforks, chainman);
     SoftForkDescPushBack(blockindex, softforks, chainman, Consensus::DEPLOYMENT_TESTDUMMY);
     return softforks;
 }
@@ -1602,6 +1623,10 @@ RPCMethod getdeploymentinfo()
                 {RPCResult::Type::NUM, "height", "requested block height (or tip)"},
                 {RPCResult::Type::ARR, "script_flags", "script verify flags for the block", {
                     {RPCResult::Type::STR, "flag", "a script verify flag"},
+                }},
+                {RPCResult::Type::OBJ, "blake2b", /*optional=*/true, "Scheduled BLAKE2b hard fork", {
+                    {RPCResult::Type::NUM, "height", "Activation height"},
+                    {RPCResult::Type::BOOL, "active", "Whether the next block must use the extended header"},
                 }},
                 {RPCResult::Type::OBJ_DYN, "deployments", "", {
                     {RPCResult::Type::OBJ, "xxxx", "name of the deployment", RPCHelpForDeployment}
@@ -1636,6 +1661,13 @@ RPCMethod getdeploymentinfo()
                 deploymentinfo.pushKV("script_flags", uv_flagnames);
             }
             deploymentinfo.pushKV("deployments", DeploymentInfo(blockindex, chainman));
+            const auto& consensus = chainman.GetConsensus();
+            if (consensus.Blake2bHeight != std::numeric_limits<int>::max()) {
+                UniValue fork(UniValue::VOBJ);
+                fork.pushKV("height", consensus.Blake2bHeight);
+                fork.pushKV("active", DeploymentActiveAfter(blockindex, chainman, Consensus::DEPLOYMENT_BLAKE2B));
+                deploymentinfo.pushKV("blake2b", std::move(fork));
+            }
             return deploymentinfo;
         },
     };
