@@ -1,4 +1,5 @@
 // Copyright (c) 2017-present The Bitcoin Core developers
+// Copyright (c) 2026-present The XBTC Core developers
 // Distributed under the MIT software license, see the accompanying
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
@@ -20,6 +21,8 @@ class TxValidationState;
 /** Transaction validation functions */
 
 namespace Consensus {
+/** Check the reduced-data scriptPubKey size limits, including coinbase outputs. */
+[[nodiscard]] bool CheckOutputSizes(const CTransaction& tx, TxValidationState& state);
 /**
  * Check whether all inputs of this transaction are valid (no double spends and amounts)
  * This does not modify the UTXO set. This does not check scripts and sigs.

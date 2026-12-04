@@ -1,5 +1,6 @@
 // Copyright (c) 2009-2010 Satoshi Nakamoto
 // Copyright (c) 2009-present The Bitcoin Core developers
+// Copyright (c) 2026-present The XBTC Core developers
 // Distributed under the MIT software license, see the accompanying
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
@@ -13,10 +14,14 @@
 inline constexpr unsigned int MAX_BLOCK_SERIALIZED_SIZE{4'000'000};
 /** The maximum allowed weight for a block, see BIP 141 (network rule) */
 inline constexpr unsigned int MAX_BLOCK_WEIGHT{4'000'000};
+// Block and output limits during the reduced-data deployment.
+inline constexpr unsigned int REDUCED_DATA_MAX_BLOCK_WEIGHT{800'000};
+inline constexpr unsigned int MAX_OUTPUT_SCRIPT_SIZE{34};
+inline constexpr unsigned int MAX_OUTPUT_DATA_SIZE{83};
 /** The maximum allowed number of signature check operations in a block (network rule) */
 inline constexpr int64_t MAX_BLOCK_SIGOPS_COST{80'000};
 /** Coinbase transaction outputs can only be spent after this number of new blocks (network rule) */
-inline constexpr int COINBASE_MATURITY = 100;
+inline constexpr int COINBASE_MATURITY = 4320;
 
 inline constexpr int WITNESS_SCALE_FACTOR = 4;
 
