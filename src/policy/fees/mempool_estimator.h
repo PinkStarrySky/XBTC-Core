@@ -1,4 +1,5 @@
 // Copyright (c) The Bitcoin Core developers
+// Copyright (c) 2026-present The XBTC Core developers
 // Distributed under the MIT software license. See the accompanying
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
@@ -102,9 +103,10 @@ public:
      * sorted in descending mining-score order. A percentile is left empty when the
      * chunks cannot cover the corresponding fraction of a block.
      *
+     * @param[in] total_weight Effective weight limit used to assemble the template.
      * @param[in] chunk_feerates Block template chunk fee rates sorted by descending mining score.
      */
-    static Percentiles CalculateMaxWeightPercentiles(std::span<const FeePerVSize> chunk_feerates);
+    static Percentiles CalculateMaxWeightPercentiles(std::span<const FeePerVSize> chunk_feerates, int64_t total_weight);
     util::Expected<FeeRateEstimation, FeeRateEstimationError> EstimateFeeRate(bool conservative) const
         EXCLUSIVE_LOCKS_REQUIRED(!cs);
     unsigned int MaximumTarget() const

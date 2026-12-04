@@ -43,6 +43,8 @@ class KernelNotifications;
 struct CBlockTemplate
 {
     CBlock block;
+    //! Maximum weight allowed by both the candidate block rules and mining policy.
+    uint64_t m_weight_limit{0};
     // Fees per transaction, not including coinbase transaction (unlike CBlock::vtx).
     std::vector<CAmount> vTxFees;
     // Sigops per transaction, not including coinbase transaction (unlike CBlock::vtx).
@@ -72,7 +74,6 @@ private:
 
     // Chain context for the block
     int nHeight;
-    uint64_t m_effective_max_weight;
     int64_t m_lock_time_cutoff;
 
     const CChainParams& chainparams;

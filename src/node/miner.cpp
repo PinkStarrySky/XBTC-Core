@@ -148,9 +148,9 @@ std::unique_ptr<CBlockTemplate> BlockAssembler::CreateNewBlock()
     const auto& consensus = chainparams.GetConsensus();
     pblock->m_header_v2 = consensus.IsBlake2bHeight(nHeight);
     pblock->m_height = pblock->m_header_v2 ? nHeight : 0;
-    m_effective_max_weight = *m_options.block_max_weight;
+    pblocktemplate->m_weight_limit = *m_options.block_max_weight;
     if (consensus.RdtsActiveAt(nHeight, pindexPrev->GetMedianTimePast())) {
-        m_effective_max_weight = std::min<uint64_t>(m_effective_max_weight, REDUCED_DATA_MAX_BLOCK_WEIGHT);
+        pblocktemplate->m_weight_limit = std::min<uint64_t>(pblocktemplate->m_weight_limit, REDUCED_DATA_MAX_BLOCK_WEIGHT);
     }
 
     pblock->nVersion = m_chainstate.m_chainman.m_versionbitscache.ComputeBlockVersion(pindexPrev, chainparams.GetConsensus());
@@ -263,7 +263,7 @@ bool BlockAssembler::TestChunkBlockLimits(int64_t chunk_weight, int64_t chunk_si
 {
     // block_max_weight has been flattened before block assembly limit checks.
     Assert(m_options.block_max_weight);
-    if (nBlockWeight + chunk_weight >= m_effective_max_weight) {
+    if (nBlockWeight + chunk_weight >= pblocktemplate->m_weight_limit) {
         return false;
     }
     if (nBlockSigOpsCost + chunk_sigops_cost >= MAX_BLOCK_SIGOPS_COST) {
@@ -341,7 +341,7 @@ void BlockAssembler::addChunks()
             // block_max_weight has been flattened before block assembly limit checks.
             Assert(m_options.block_max_weight);
             if (nConsecutiveFailed > MAX_CONSECUTIVE_FAILURES && nBlockWeight +
-                    BLOCK_FULL_ENOUGH_WEIGHT_DELTA > m_effective_max_weight) {
+                    BLOCK_FULL_ENOUGH_WEIGHT_DELTA > pblocktemplate->m_weight_limit) {
                 // Give up if we're close to full and haven't succeeded in a while
                 return;
             }
