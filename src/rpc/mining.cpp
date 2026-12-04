@@ -734,8 +734,8 @@ static RPCMethod getblocktemplate()
             }},
         },
         RPCExamples{
-                    HelpExampleCli("getblocktemplate", "'{\"rules\": [\"segwit\"]}'")
-            + HelpExampleRpc("getblocktemplate", "{\"rules\": [\"segwit\"]}")
+                    HelpExampleCli("getblocktemplate", "'{\"rules\": [\"segwit\", \"blake2b\"]}'")
+            + HelpExampleRpc("getblocktemplate", "{\"rules\": [\"segwit\", \"blake2b\"]}")
                 },
         [](const RPCMethod& self, const JSONRPCRequest& request) -> UniValue
 {
