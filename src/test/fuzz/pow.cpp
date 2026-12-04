@@ -1,4 +1,5 @@
 // Copyright (c) 2020-present The Bitcoin Core developers
+// Copyright (c) 2026-present The XBTC Core developers
 // Distributed under the MIT software license, see the accompanying
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
@@ -63,10 +64,9 @@ FUZZ_TARGET(pow, .init = initialize_pow)
         }
         {
             (void)GetBlockProof(current_block);
-            (void)CalculateNextWorkRequired(&current_block, fuzzed_data_provider.ConsumeIntegralInRange<int64_t>(0, std::numeric_limits<int64_t>::max()), consensus_params);
-            if (current_block.nHeight != std::numeric_limits<int>::max() && current_block.nHeight - (consensus_params.DifficultyAdjustmentInterval() - 1) >= 0) {
-                (void)GetNextWorkRequired(&current_block, &(*block_header), consensus_params);
-            }
+            const CBlockIndex genesis{Params().GenesisBlock()};
+            (void)GetNextWorkRequired(genesis, current_block.nHeight, current_block.nTime,
+                                      current_block.nBits, block_header->nTime, consensus_params);
         }
         {
             const auto& to = PickValue(fuzzed_data_provider, blocks);
@@ -91,34 +91,12 @@ FUZZ_TARGET(pow_transition, .init = initialize_pow)
 {
     FuzzedDataProvider fuzzed_data_provider(buffer.data(), buffer.size());
     const Consensus::Params& consensus_params{Params().GetConsensus()};
-    std::vector<std::unique_ptr<CBlockIndex>> blocks;
-
-    const uint32_t old_time{fuzzed_data_provider.ConsumeIntegral<uint32_t>()};
-    const uint32_t new_time{fuzzed_data_provider.ConsumeIntegral<uint32_t>()};
-    const int32_t version{fuzzed_data_provider.ConsumeIntegral<int32_t>()};
-    uint32_t nbits{fuzzed_data_provider.ConsumeIntegral<uint32_t>()};
-
-    const arith_uint256 pow_limit = UintToArith256(consensus_params.powLimit);
-    arith_uint256 old_target;
-    old_target.SetCompact(nbits);
-    if (old_target > pow_limit) {
-        nbits = pow_limit.GetCompact();
-    }
-    // Create one difficulty adjustment period worth of headers
-    for (int height = 0; height < consensus_params.DifficultyAdjustmentInterval(); ++height) {
-        CBlockHeader header;
-        header.nVersion = version;
-        header.nTime = old_time;
-        header.nBits = nbits;
-        if (height == consensus_params.DifficultyAdjustmentInterval() - 1) {
-            header.nTime = new_time;
-        }
-        auto current_block{std::make_unique<CBlockIndex>(header)};
-        current_block->pprev = blocks.empty() ? nullptr : blocks.back().get();
-        current_block->nHeight = height;
-        blocks.emplace_back(std::move(current_block));
-    }
-    auto last_block{blocks.back().get()};
-    unsigned int new_nbits{GetNextWorkRequired(last_block, nullptr, consensus_params)};
-    Assert(PermittedDifficultyTransition(consensus_params, last_block->nHeight + 1, last_block->nBits, new_nbits));
+    const CBlockIndex genesis{Params().GenesisBlock()};
+    const int height{fuzzed_data_provider.ConsumeIntegralInRange<int>(0, std::numeric_limits<int>::max())};
+    const uint32_t prev_time{fuzzed_data_provider.ConsumeIntegral<uint32_t>()};
+    const uint32_t candidate_time{fuzzed_data_provider.ConsumeIntegral<uint32_t>()};
+    const uint32_t bits{GetNextWorkRequired(genesis, height, prev_time, genesis.nBits, candidate_time, consensus_params)};
+    Assert(DeriveTarget(bits, consensus_params.powLimit).has_value());
+    // On mainnet neither the candidate time nor previous difficulty affects ASERT.
+    Assert(bits == GetNextWorkRequired(genesis, height, prev_time, ~genesis.nBits, ~candidate_time, consensus_params));
 }
