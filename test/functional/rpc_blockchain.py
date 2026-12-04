@@ -30,6 +30,7 @@ import textwrap
 
 from test_framework.blocktools import (
     MAX_FUTURE_BLOCK_TIME,
+    COINBASE_MATURITY,
     TIME_GENESIS_BLOCK,
     REGTEST_N_BITS,
     REGTEST_TARGET,
@@ -99,8 +100,9 @@ class BlockchainTest(BitcoinTestFramework):
         self._test_stopatheight()
         self._test_waitforblock() # also tests waitfornewblock
         self._test_waitforblockheight()
-        self._test_getblock()
         self._test_getdeploymentinfo()
+        self.generate(self.wallet, COINBASE_MATURITY + 3 - self.nodes[0].getblockcount())
+        self._test_getblock()
         self._test_verificationprogress()
         self._test_y2106()
         assert self.nodes[0].verifychain(4, 0)
@@ -223,6 +225,10 @@ class BlockchainTest(BitcoinTestFramework):
             'bip65': {'type': 'buried', 'active': True, 'height': 4},
             'csv': {'type': 'buried', 'active': True, 'height': 5},
             'segwit': {'type': 'buried', 'active': True, 'height': 6},
+            'taproot': {'type': 'bip9', 'active': True, 'height': 0, 'bip9': {
+                'start_time': -1, 'timeout': 0x7fffffffffffffff, 'min_activation_height': 0,
+                'status': 'active', 'since': 0, 'status_next': 'active',
+            }},
             'testdummy': {
                 'type': 'bip9',
                 'bip9': {

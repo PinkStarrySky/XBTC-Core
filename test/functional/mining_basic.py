@@ -18,6 +18,7 @@ from test_framework.blocktools import (
     create_coinbase,
     get_witness_script,
     NORMAL_GBT_REQUEST_PARAMS,
+    COINBASE_MATURITY,
     TIME_GENESIS_BLOCK,
     REGTEST_N_BITS,
     REGTEST_TARGET,
@@ -92,12 +93,7 @@ class MiningTest(BitcoinTestFramework):
         self.log.info("Test fees and sigops in getblocktemplate result")
         node = self.nodes[0]
 
-        # Generate a coinbases with p2pk transactions for its sigops.
-        wallet_sigops = MiniWallet(node, mode=MiniWalletMode.RAW_P2PK)
-        self.generate(wallet_sigops, 1, sync_fun=self.no_op)
-
-        # Mature with regular coinbases to prevent interference with other tests
-        self.generate(self.wallet, 100, sync_fun=self.no_op)
+        wallet_sigops = self.wallet_sigops
 
         # Generate three transactions that must be mined in sequence
         #
@@ -253,8 +249,8 @@ class MiningTest(BitcoinTestFramework):
         bad_block.solve()
         node.submitheader(hexdata=CBlockHeader(bad_block).serialize().hex())
 
-    def test_murch_zawy_mintime(self):
-        self.log.info("Test that GetMinimumTime accounts for the Murch-Zawy rule (BIP54)")
+    def test_last_block_mintime(self):
+        self.log.info("Test the final-block ASERT template time against parent MTP")
         node = self.nodes[0]
 
         self.log.info("Mine the first block of a retarget period two hours in the future")
@@ -275,10 +271,11 @@ class MiningTest(BitcoinTestFramework):
         self.generate(self.wallet, DIFFICULTY_ADJUSTMENT_INTERVAL - 2, sync_fun=self.no_op)
         assert_greater_than(first_block_time, node.getblock(node.getbestblockhash())['time'])
 
-        self.log.info("The template for the last block of the period is adjusted to its first block's time")
+        self.log.info("XBTC uses parent MTP for the last block of the period")
         tmpl = node.getblocktemplate(NORMAL_GBT_REQUEST_PARAMS)
-        assert_equal(tmpl['mintime'], first_block_time)
-        assert_equal(tmpl['curtime'], first_block_time)
+        assert_equal(tmpl['mintime'], node.getblockchaininfo()['mediantime'] + 1)
+        assert_equal(tmpl['curtime'], max(tmpl['mintime'], t))
+        assert_greater_than(first_block_time, tmpl['curtime'])
 
         block = create_block(tmpl=tmpl)
         block.solve()
@@ -286,7 +283,7 @@ class MiningTest(BitcoinTestFramework):
 
         self.log.info("The node mines a valid block at the end of the period despite its early wall clock")
         self.generate(self.wallet, 1, sync_fun=self.no_op)
-        assert_equal(node.getblock(node.getbestblockhash())['time'], first_block_time)
+        assert_equal(node.getblock(node.getbestblockhash())['time'], tmpl['curtime'])
 
     def test_pruning(self):
         self.log.info("Test that submitblock stores previously pruned block")
@@ -446,6 +443,10 @@ class MiningTest(BitcoinTestFramework):
         assert_equal(round(mining_info['networkhashps'], 5), Decimal('0.00333'))
         assert_equal(mining_info['pooledtx'], 0)
 
+        # Fund both script types before the later regtest halvings and mature their outputs.
+        self.wallet_sigops = MiniWallet(node, mode=MiniWalletMode.RAW_P2PK)
+        self.generate(self.wallet_sigops, 1)
+        self.generatetoaddress(node, COINBASE_MATURITY, node.get_deterministic_priv_key().address)
         self.log.info("getblocktemplate: Test default witness commitment")
         txid = int(self.wallet.send_self_transfer(from_node=node)['wtxid'], 16)
         tmpl = node.getblocktemplate(NORMAL_GBT_REQUEST_PARAMS)
@@ -505,7 +506,7 @@ class MiningTest(BitcoinTestFramework):
         block.solve()
 
         def chain_tip(b_hash, *, status='headers-only', branchlen=1):
-            return {'hash': b_hash, 'height': 202, 'branchlen': branchlen, 'status': status}
+            return {'hash': b_hash, 'height': next_height, 'branchlen': branchlen, 'status': status}
 
         assert chain_tip(block.hash_hex) not in node.getchaintips()
         node.submitheader(hexdata=block.serialize().hex())
@@ -564,7 +565,7 @@ class MiningTest(BitcoinTestFramework):
         self.test_blockmintxfee_parameter()
         self.test_block_max_weight()
         self.test_timewarp()
-        self.test_murch_zawy_mintime()
+        self.test_last_block_mintime()
         self.test_pruning()
         self.test_height_in_locktime()
 

@@ -146,8 +146,9 @@ class WalletDescriptorTest(BitcoinTestFramework):
         recv_wrpc = self.nodes[0].get_wallet_rpc("desc2")
         send_wrpc = self.nodes[0].get_wallet_rpc("desc1")
 
-        # Generate some coins
-        self.generatetoaddress(self.nodes[0], COINBASE_MATURITY + 1, send_wrpc.getnewaddress())
+        # Spend a mature early subsidy. Late regtest subsidies are only a few satoshis.
+        self.nodes[0].get_wallet_rpc(self.default_wallet_name).sendtoaddress(send_wrpc.getnewaddress(), 12)
+        self.generate(self.nodes[0], 1)
 
         # Make transactions
         self.log.info("Test sending and receiving")

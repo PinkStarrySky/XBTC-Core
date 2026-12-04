@@ -18,6 +18,7 @@ from test_framework.util import (
     assert_raises_rpc_error,
     assert_equal,
 )
+from test_framework.blocktools import COINBASE_MATURITY
 from test_framework.wallet_util import generate_keypair
 from test_framework.wallet import (
     MiniWallet,
@@ -42,7 +43,7 @@ class RpcCreateMultiSigTest(BitcoinTestFramework):
         self.wallet = MiniWallet(test_node=node0)
 
         self.log.info('Generating blocks ...')
-        self.generate(self.wallet, 149)
+        self.generate(self.wallet, COINBASE_MATURITY + 49)
 
         self.create_keys(21)  # max number of allowed keys + 1
         m_of_n = [(2, 3), (3, 3), (2, 5), (3, 5), (10, 15), (15, 15)]
