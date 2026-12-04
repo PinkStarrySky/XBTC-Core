@@ -1,5 +1,6 @@
 // Copyright (c) 2009-2010 Satoshi Nakamoto
 // Copyright (c) 2009-present The Bitcoin Core developers
+// Copyright (c) 2026-present The XBTC Core developers
 // Distributed under the MIT software license, see the accompanying
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
@@ -155,6 +156,8 @@ public:
      */
     struct RegTestOptions {
         DeploymentOptions dep_opts{};
+        std::optional<int64_t> rdts_expiry_time;
+        std::optional<std::vector<uint8_t>> blake2b_headline;
         bool fastprune{false};
         bool enforce_bip94{false};
     };

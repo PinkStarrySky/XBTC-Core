@@ -1,4 +1,5 @@
 // Copyright (c) 2016-present The Bitcoin Core developers
+// Copyright (c) 2026-present The XBTC Core developers
 // Distributed under the MIT software license, see the accompanying
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
@@ -11,6 +12,10 @@
 const std::array<VBDeploymentInfo,Consensus::MAX_VERSION_BITS_DEPLOYMENTS> VersionBitsDeploymentInfo{
     VBDeploymentInfo{
         .name = "testdummy",
+        .gbt_optional_rule = true,
+    },
+    VBDeploymentInfo{
+        .name = "taproot",
         .gbt_optional_rule = true,
     },
 };
@@ -29,12 +34,15 @@ std::string DeploymentName(Consensus::BuriedDeployment dep)
         return "csv";
     case Consensus::DEPLOYMENT_SEGWIT:
         return "segwit";
+    case Consensus::DEPLOYMENT_BLAKE2B:
+        return "blake2b";
     } // no default case, so the compiler can warn about missing cases
     return "";
 }
 
 std::optional<Consensus::BuriedDeployment> GetBuriedDeployment(const std::string_view name)
 {
+    if (name == "blake2b") return Consensus::DEPLOYMENT_BLAKE2B;
     if (name == "segwit") {
         return Consensus::BuriedDeployment::DEPLOYMENT_SEGWIT;
     } else if (name == "bip34") {

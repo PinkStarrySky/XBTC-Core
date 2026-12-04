@@ -1,5 +1,6 @@
 // Copyright (c) 2010 Satoshi Nakamoto
 // Copyright (c) 2009-present The Bitcoin Core developers
+// Copyright (c) 2026-present The XBTC Core developers
 // Distributed under the MIT software license, see the accompanying
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
@@ -121,6 +122,22 @@ void ReadRegTestArgs(const ArgsManager& args, CChainParams::RegTestOptions& opti
     if (HasTestOption(args, "bip94")) options.enforce_bip94 = true;
 
     HandleDeploymentArgs(args, options.dep_opts);
+    if (auto expiry = args.GetArg("-rdtsexpiry")) {
+        if (!options.dep_opts.activation_heights.contains(Consensus::DEPLOYMENT_BLAKE2B)) {
+            throw std::runtime_error("-rdtsexpiry requires -testactivationheight=blake2b@height");
+        }
+        options.rdts_expiry_time = ToIntegral<int64_t>(*expiry);
+        // Keep the accepted rehearsal settings of v0.2.2-xbtc.
+        if (!options.rdts_expiry_time || *options.rdts_expiry_time <= 1296688602) {
+            throw std::runtime_error("-rdtsexpiry must be an integer greater than 1296688602");
+        }
+    }
+    if (auto headline = args.GetArg("-blake2b_headline")) {
+        if (!options.dep_opts.activation_heights.contains(Consensus::DEPLOYMENT_BLAKE2B)) {
+            throw std::runtime_error("-blake2b_headline requires -testactivationheight=blake2b@height");
+        }
+        options.blake2b_headline.emplace(headline->begin(), headline->end());
+    }
 }
 
 static std::unique_ptr<const CChainParams> globalChainParams;
