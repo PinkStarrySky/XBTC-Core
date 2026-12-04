@@ -121,7 +121,7 @@ BOOST_AUTO_TEST_CASE(txindex_position_encoding)
     BOOST_CHECK_EQUAL(HexStr(DataStream{} << txindex::DBKey{0x0102030405, {1, 2}}),
                       "78010203040501000002");
 
-    BOOST_CHECK_EQUAL(txindex::BLOCK_HEADER_SIZE, GetSerializeSize(CBlockHeader{}));
+    BOOST_CHECK_EQUAL(80U, GetSerializeSize(CBlockHeader{}));
 }
 
 BOOST_AUTO_TEST_CASE(txindex_hash_prefix)
@@ -218,7 +218,7 @@ BOOST_FIXTURE_TEST_CASE(txindex_collision_scan_path, TestChain100Setup)
     // confirm the lookup misses even though the legacy row exists.
     // BlockTxPosition offsets are from the block start (header included), while
     // the legacy CDiskTxPos.nTxOffset is measured after the header.
-    const CDiskTxPos fake_physical{BlockFilePos(*m_node.chainman, fake_pos.block_seq + 1), fake_pos.tx_offset_in_block - txindex::BLOCK_HEADER_SIZE};
+    const CDiskTxPos fake_physical{BlockFilePos(*m_node.chainman, fake_pos.block_seq + 1), static_cast<uint32_t>(fake_pos.tx_offset_in_block - GetSerializeSize(CBlockHeader{}))};
     db.Erase(txindex::DBKey{fake_prefix, fake_pos});
     db.Write(txindex::LegacyTxKey(fake_txid), fake_physical);
     BOOST_CHECK(!txindex.FindTx(fake_txid));
