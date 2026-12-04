@@ -21,6 +21,9 @@
 
 namespace {
 
+// BIP324 specifies packet encoding vectors for Bitcoin mainnet.
+constexpr MessageStartChars BITCOIN_MAINNET_MAGIC{0xf9, 0xbe, 0xb4, 0xd9};
+
 struct BIP324Test : BasicTestingSetup {
 void TestBIP324PacketVector(
     uint32_t in_idx,
@@ -36,7 +39,8 @@ void TestBIP324PacketVector(
     const std::string& mid_recv_garbage_hex,
     const std::string& out_session_id_hex,
     const std::string& out_ciphertext_hex,
-    const std::string& out_ciphertext_endswith_hex)
+    const std::string& out_ciphertext_endswith_hex,
+    const MessageStartChars& message_start = BITCOIN_MAINNET_MAGIC)
 {
     // Convert input from hex to char/byte vectors/arrays.
     const auto in_priv_ours = ParseHex(in_priv_ours_hex);
@@ -60,7 +64,7 @@ void TestBIP324PacketVector(
     BIP324Cipher cipher(key, ellswift_ours);
     BOOST_CHECK(!cipher);
     BOOST_CHECK(cipher.GetOurPubKey() == ellswift_ours);
-    cipher.Initialize(ellswift_theirs, in_initiating);
+    cipher.Initialize(ellswift_theirs, in_initiating, message_start);
     BOOST_CHECK(cipher);
 
     // Compare session variables.
@@ -107,7 +111,7 @@ void TestBIP324PacketVector(
         BIP324Cipher dec_cipher(key, ellswift_ours);
         BOOST_CHECK(!dec_cipher);
         BOOST_CHECK(dec_cipher.GetOurPubKey() == ellswift_ours);
-        dec_cipher.Initialize(ellswift_theirs, (error == 1) ^ in_initiating, /*self_decrypt=*/true);
+        dec_cipher.Initialize(ellswift_theirs, (error == 1) ^ in_initiating, message_start, /*self_decrypt=*/true);
         BOOST_CHECK(dec_cipher);
 
         // Compare session variables.
@@ -164,10 +168,6 @@ void TestBIP324PacketVector(
 BOOST_FIXTURE_TEST_SUITE(bip324_tests, BIP324Test)
 
 BOOST_AUTO_TEST_CASE(packet_test_vectors) {
-    // BIP324 key derivation uses network magic in the HKDF process. We use mainnet params here
-    // as that is what the test vectors are written for.
-    SelectParams(ChainType::MAIN);
-
     // The test vectors are converted using the following Python code in the BIP bip-0324/ directory:
     //
     // import sys
@@ -298,6 +298,22 @@ BOOST_AUTO_TEST_CASE(packet_test_vectors) {
         "fc2431beb9a666bf888df0662276a4b6a1af5061072992ef408f2b686c86a2ac",
         "",
         "1a7f3fb83ad2b050b663b8df6b7c2cc2d8e169a869a58bf7ef5ab5db97a505c84a812e100d9445da4fc39a1176d6aed3995f6868631224b86f10603217c8d13270e0c6d054ad9e0d0b7dc0c8e59a37cd05a0a45faa14b4ffc8d12b641f62e6f1b71c1f72b737e9ce3fe74be779b25e70bf11d98766b3876d0fa28d3c669087fc");
+}
+
+BOOST_AUTO_TEST_CASE(xbtc_packet_test_vector)
+{
+    // First published BIP324 packet inputs, using the XBTC mainnet HKDF salt.
+    // Expected terminators, session ID and packet are from the independent
+    // Python EncryptedP2PState implementation in test/functional/test_framework.
+    TestBIP324PacketVector(
+        1,
+        "61062ea5071d800bbfd59e2e8b53d47d194b095ae5a4df04936b49772ef0d4d7",
+        "ec0adff257bbfe500c188c80b4fdd640f6b45a482bbc15fc7cef5931deff0aa186f6eb9bba7b85dc4dcc28b28722de1e3d9108b985e2967045668f66098e475b",
+        "a4a94dfce69b4a2a0a099313d10f9f7e7d649d60501c9e1d274c300e0d89aafaffffffffffffffffffffffffffffffffffffffffffffffffffffffff8faf88d5",
+        true, "8e", 1, "", false,
+        "5c73d84cf958ac31695d14e66a11749e", "28132d308d10a77ee75dc12bd90d3789",
+        "bebbd5778f7d46586321506da9bfe8f89eeecaee7ddc2155ffb4ef59f9166cfb",
+        "63ceb9ccfed23c1aeb772c29dfccdc202a8c0edd65", "", CChainParams::Main()->MessageStart());
 }
 
 BOOST_AUTO_TEST_SUITE_END()
