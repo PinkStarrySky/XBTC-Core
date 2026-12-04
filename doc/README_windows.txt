@@ -1,23 +1,14 @@
-Bitcoin Core
-=============
+XBTC Core for Windows
+=====================
 
-Intro
------
-Bitcoin is a free open source peer-to-peer electronic cash system that is
-completely decentralized, without the need for a central server or trusted
-parties.  Users hold the crypto keys to their own money and transact directly
-with each other, with the help of a P2P network to check for double-spending.
+XBTC Core validates the existing Bitcoin Knots Cash (XBTC) blockchain.
+Start xbtc-qt.exe for the wallet or daemon/xbtcd.exe for a headless node.
+The default data directory is %LOCALAPPDATA%\XBTC and the configuration
+filename is xbtc.conf. Use a fresh directory when switching from Bitcoin
+Knots Cash. Both clients use mainnet P2P port 8555 and RPC port 8556.
+Assign distinct ports if you run both on one computer.
 
-
-Setup
------
-Unpack the files into a directory and run bitcoin-qt.exe.
-
-Bitcoin Core is the original Bitcoin client and it builds the backbone of the network.
-However, it downloads and stores the entire history of Bitcoin transactions;
-depending on the speed of your computer and network connection, the synchronization
-process can take anywhere from a few hours to a day or more.
-
-See the bitcoin wiki at:
-  https://en.bitcoin.it/wiki/Main_Page
-for more help and information.
+The source distribution includes the consensus, compatibility and migration
+notes under doc/xbtc. The first synchronization reconstructs the chain and
+unspent transaction outputs from genesis. Verify your backup and the chain
+identity before connecting a wallet or pool backend.
