@@ -180,7 +180,12 @@ BOOST_FIXTURE_TEST_CASE(chainstatemanager_rebalance_caches, StorageChainSetup)
     BOOST_CHECK_EQUAL(c2.m_coinsdb_cache_size_bytes, size_t(max_cache * 0.95));
 }
 
-BOOST_FIXTURE_TEST_CASE(chainstatemanager_ibd_exit_after_loading_blocks, ChainTestingSetup)
+// Exercise work below and at the threshold even on chains with a zero default.
+struct MinimumWorkTestingSetup : ChainTestingSetup {
+    MinimumWorkTestingSetup() : ChainTestingSetup{ChainType::MAIN, {.extra_args = {"-minimumchainwork=1"}}} {}
+};
+
+BOOST_FIXTURE_TEST_CASE(chainstatemanager_ibd_exit_after_loading_blocks, MinimumWorkTestingSetup)
 {
     CBlockIndex tip;
     ChainstateManager& chainman{*Assert(m_node.chainman)};

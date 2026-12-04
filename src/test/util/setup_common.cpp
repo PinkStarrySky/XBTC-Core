@@ -312,6 +312,9 @@ ChainTestingSetup::ChainTestingSetup(const ChainType chainType, TestOpts opts)
             .worker_threads_num = EnableFuzzDeterminism() ? 0 : 2,
             .prevoutfetch_threads_num = EnableFuzzDeterminism() ? 0 : 2,
         };
+        if (const auto min_work = m_node.args->GetArg("-minimumchainwork")) {
+            chainman_opts.minimum_chain_work = UintToArith256(uint256::FromUserHex(*min_work).value());
+        }
         if (opts.min_validation_cache) {
             chainman_opts.script_execution_cache_bytes = 0;
             chainman_opts.signature_cache_bytes = 0;

@@ -1,4 +1,5 @@
 // Copyright (c) 2024-present The Bitcoin Core developers
+// Copyright (c) 2026-present The XBTC Core developers
 // Distributed under the MIT software license, see the accompanying
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
@@ -151,6 +152,8 @@ void initialize()
     static auto setup{
         MakeNoLogFileContext<HeadersSyncSetup>(ChainType::MAIN,
                                                {
+                                                   // Larger than all work the bounded header corpus can claim.
+                                                   .extra_args = {"-minimumchainwork=ffffffffffffffffffffffffffffffffffffffff"},
                                                    .setup_validation_interface = false,
                                                }),
     };
