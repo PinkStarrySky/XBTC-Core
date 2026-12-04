@@ -14,7 +14,7 @@ from rehearsal import Node, RPCError, wait
 
 sys.path.append(str(Path(__file__).resolve().parents[2] / 'test/functional'))
 from test_framework.blocktools import add_witness_commitment, create_block
-from test_framework.messages import CBlockHeader
+from test_framework.messages import CBlock, CBlockHeader, from_hex
 
 
 class Subscriber:
@@ -100,7 +100,23 @@ def run(args):
         link(ref,core)
         link(follower,core)
         sync()
-        core.call('generatetoaddress', 4317, other)
+        core.call('generatetoaddress', 146, other)
+        sync()
+        for height, reward in ((149, 5000000000), (150, 2500000000), (151, 2500000000)):
+            assert core.call('getblockcount') + 1 == height
+            raw = core.call('generateblock', other, [], False)['hex']
+            block = from_hex(CBlock(), raw)
+            assert block.vtx[0].vout[0].nValue == reward
+            for node in (ref, core):
+                assert node.call('getblocktemplate', {'mode':'proposal', 'data':raw}) is None
+            block.vtx[0].vout[0].nValue += 1
+            block.hashMerkleRoot = block.calc_merkle_root()
+            for node in (ref, core):
+                assert node.call('getblocktemplate', {'mode':'proposal', 'data':block.serialize().hex()}) == 'bad-cb-amount'
+            assert core.call('submitblock', raw) is None
+            sync()
+        print('Both implementations enforce the exact subsidy before, at and after halving', flush=True)
+        core.call('generatetoaddress', 4319 - core.call('getblockcount'), other)
         sync()
         assert core.call('getblockcount') == 4319
         raw = core.call('createrawtransaction',[{'txid':source,'vout':0}],{other:49.9999})
