@@ -13,8 +13,10 @@
 #include <boost/test/included/unit_test.hpp>
 
 #include <test/kernel/block_data.h>
+#include <xbtc_regtest_blocks.h>
 #include <test/util/common.h>
 
+#include <algorithm>
 #include <charconv>
 #include <cstdint>
 #include <cstdlib>
@@ -710,7 +712,7 @@ BOOST_AUTO_TEST_CASE(btck_block_header_tests)
     BlockHeader header_1{hex_string_to_byte_vec("00c00020e7cb7b4de21d26d55bd384017b8bb9333ac3b2b55bed00000000000000000000d91b4484f801b99f03d36b9d26cfa83420b67f81da12d7e6c1e7f364e743c5ba9946e268b4dd011799c8533d")};
     CheckHandle(header_0, header_1);
 
-    // Test all header field accessors using mainnet block 1
+    // Test the legacy format with Bitcoin mainnet block 1
     auto mainnet_block_1_header = hex_string_to_byte_vec("010000006fe28c0ab6f1b372c1a6a246ae63f74f931e8365e15a089c68d6190000000000982051fd1e4ba744bbbe680e1fee14677ba1a3c3540bf7b1cdb606e857233e0e61bc6649ffff001d01e36299");
     BlockHeader header{mainnet_block_1_header};
     BOOST_CHECK_EQUAL(header.Version(), 1);
@@ -738,6 +740,38 @@ BOOST_AUTO_TEST_CASE(btck_block_header_tests)
     auto block_header_bytes = block_header.ToBytes();
     BOOST_CHECK_EQUAL(block_header_bytes.size(), 80);
     check_equal(block_header_bytes, std::span<const std::byte>(raw_block.data(), 80));
+}
+
+static constexpr std::string_view XBTC_MAINNET_BLOCK_1{
+    "000000a01568cdd0afc5a51a0cf3831eeb1d2579b55d725faeaa1b5b09decbaef90f0000859d25a30b3244f531f5b9f7"
+    "8b3271e517dde55674d7b295bffdd82364fdeb8741a1be6a28f60f1e590629c10000000041a1be6a00000000b08cf00d"
+    "5c02000000000000000000000100002aa502d8139990c55239ab46274423fd2401000000000000000000000000000000"
+    "000000000000000000000000000000000000000001010000000001010000000000000000000000000000000000000000"
+    "000000000000000000000000ffffffff41512443727970746f2d4569726520584254430f426974636f696e204b6e6f74"
+    "732043617368000b0a931002000000000000000eb321000000000000000000000000ffffffff0200f2052a0100000016"
+    "001428780fa38a57ebc54d12f5f118c33b8a6bf163750000000000000000266a24aa21a9ede2f61c3f71d1defd3fa999"
+    "dfa36953755c690689799962b48bebd836974e8cf9012000000000000000000000000000000000000000000000000000"
+    "0000000000000000000000"
+};
+
+BOOST_AUTO_TEST_CASE(btck_xbtc_block_header)
+{
+    // XBTC mainnet block 1 uses the extended format.
+    auto wire = hex_string_to_byte_vec(XBTC_MAINNET_BLOCK_1.substr(0, 164 * 2));
+    const BlockHeader header{wire};
+    BOOST_CHECK_EQUAL(byte_span_to_hex_string_reversed(header.Hash().ToBytes()), "00000000003fd4ac5f00dff3831096d9d32d6912e9377e144e7e12d88ff0c387");
+    check_equal(header.ToBytes(), wire);
+
+    // The fixed-size ABI must leave its caller's buffer intact for a v2 header.
+    unsigned char legacy[80]{};
+    BOOST_CHECK_EQUAL(btck_block_header_to_bytes(header.get(), legacy), -1);
+    BOOST_CHECK(std::ranges::all_of(legacy, [](auto b) { return b == 0; }));
+
+    BOOST_CHECK_THROW(BlockHeader{std::span<const std::byte>{}}, std::runtime_error);
+    BOOST_CHECK_THROW(BlockHeader{std::span{wire}.first(80)}, std::runtime_error);
+    BOOST_CHECK_THROW(BlockHeader{std::span{wire}.first(163)}, std::runtime_error);
+    wire.push_back(std::byte{0});
+    BOOST_CHECK_THROW(BlockHeader{wire}, std::runtime_error);
 }
 
 BOOST_AUTO_TEST_CASE(btck_block)
@@ -913,15 +947,15 @@ void chainman_mainnet_validation_test(TestDirectory& test_directory)
         /*block_tree_db_in_memory=*/false, /*chainstate_db_in_memory=*/false, context)};
 
     // mainnet block 1
-    auto raw_block = hex_string_to_byte_vec("010000006fe28c0ab6f1b372c1a6a246ae63f74f931e8365e15a089c68d6190000000000982051fd1e4ba744bbbe680e1fee14677ba1a3c3540bf7b1cdb606e857233e0e61bc6649ffff001d01e362990101000000010000000000000000000000000000000000000000000000000000000000000000ffffffff0704ffff001d0104ffffffff0100f2052a0100000043410496b538e853519c726a2c91e61ec11600ae1390813a627c66fb8be7947be63c52da7589379515d4e0a604f8141781e62294721166bf621e73a82cbf2342c858eeac00000000");
+    auto raw_block = hex_string_to_byte_vec(XBTC_MAINNET_BLOCK_1);
     Block block{raw_block};
     BlockHeader header{block.GetHeader()};
     TransactionView tx{block.GetTransaction(block.CountTransactions() - 1)};
-    BOOST_CHECK_EQUAL(byte_span_to_hex_string_reversed(tx.Txid().ToBytes()), "0e3e2357e806b6cdb1f70b54c3a3a17b6714ee1f0e68bebb44a74b1efd512098");
-    BOOST_CHECK_EQUAL(header.Version(), 1);
-    BOOST_CHECK_EQUAL(header.Timestamp(), 1231469665);
-    BOOST_CHECK_EQUAL(header.Bits(), 0x1d00ffff);
-    BOOST_CHECK_EQUAL(header.Nonce(), 2573394689);
+    BOOST_CHECK_EQUAL(byte_span_to_hex_string_reversed(tx.Txid().ToBytes()), "87ebfd6423d8fdbf95b2d77456e5dd17e571328bf7b9f531f544320ba3259d85");
+    BOOST_CHECK_EQUAL(header.Version(), 0x20000000);
+    BOOST_CHECK_EQUAL(header.Timestamp(), 1790878017);
+    BOOST_CHECK_EQUAL(header.Bits(), 0x1e0ff628);
+    BOOST_CHECK_EQUAL(header.Nonce(), 3240691289);
     BOOST_CHECK_EQUAL(tx.CountInputs(), 1);
     Transaction tx2 = tx;
     BOOST_CHECK_EQUAL(tx2.CountInputs(), 1);
@@ -931,7 +965,7 @@ void chainman_mainnet_validation_test(TestDirectory& test_directory)
     auto output_counts = *(block.Transactions() | std::views::transform([](const auto& tx) {
                                return tx.CountOutputs();
                            })).begin();
-    BOOST_CHECK_EQUAL(output_counts, 1);
+    BOOST_CHECK_EQUAL(output_counts, 2);
 
     validation_interface->m_expected_valid_block.emplace(raw_block);
     auto ser_block{block.ToBytes()};
@@ -971,10 +1005,11 @@ BOOST_AUTO_TEST_CASE(btck_check_block_context_free)
 {
     constexpr size_t MERKLE_ROOT_OFFSET{4 + 32};
     constexpr size_t NBITS_OFFSET{4 + 32 + 32 + 4};
-    constexpr size_t COINBASE_PREVOUT_N_OFFSET{4 + 32 + 32 + 4 + 4 + 4 + 1 + 4 + 1 + 32};
+    // Extended header, tx count, tx version, witness marker and flag, input count, prevout hash.
+    constexpr size_t COINBASE_PREVOUT_N_OFFSET{164 + 1 + 4 + 2 + 1 + 32};
 
     // Mainnet block 1
-    auto raw_block = hex_string_to_byte_vec("010000006fe28c0ab6f1b372c1a6a246ae63f74f931e8365e15a089c68d6190000000000982051fd1e4ba744bbbe680e1fee14677ba1a3c3540bf7b1cdb606e857233e0e61bc6649ffff001d01e362990101000000010000000000000000000000000000000000000000000000000000000000000000ffffffff0704ffff001d0104ffffffff0100f2052a0100000043410496b538e853519c726a2c91e61ec11600ae1390813a627c66fb8be7947be63c52da7589379515d4e0a604f8141781e62294721166bf621e73a82cbf2342c858eeac00000000");
+    auto raw_block = hex_string_to_byte_vec(XBTC_MAINNET_BLOCK_1);
 
     // Context-free block checks still need consensus params for the optional
     // proof-of-work validation path.
@@ -1021,7 +1056,7 @@ BOOST_AUTO_TEST_CASE(btck_check_block_context_free)
     BOOST_CHECK(state.GetBlockValidationResult() == BlockValidationResult::CONSENSUS);
 
     // Test with invalid truncated block data.
-    auto truncated_block_data = hex_string_to_byte_vec("010000006fe28c0ab6f1b372c1a6a246ae63f74f931e8365e15a089c68d6190000000000982051fd1e4ba744bbbe680e1fee14677ba1a3c3540bf7b1cdb606e857233e0e61bc6649ffff001d01e36299");
+    auto truncated_block_data = std::span{raw_block}.first(164);
     BOOST_CHECK_EXCEPTION(Block{truncated_block_data}, std::runtime_error,
                           HasReason{"failed to instantiate btck object"});
 }
@@ -1064,7 +1099,7 @@ BOOST_AUTO_TEST_CASE(btck_block_tree_entry_tests)
 
     // Process a couple of blocks
     for (size_t i{0}; i < 3; i++) {
-        Block block{hex_string_to_byte_vec(REGTEST_BLOCK_DATA[i])};
+        Block block{hex_string_to_byte_vec(XBTC_REGTEST_BLOCK_DATA[i])};
         bool new_block{false};
         chainman->ProcessBlock(block, &new_block);
         BOOST_CHECK(new_block);
@@ -1106,7 +1141,7 @@ BOOST_AUTO_TEST_CASE(btck_chainman_in_memory_tests)
         in_memory_test_directory, /*reindex=*/false, /*wipe_chainstate=*/false,
         /*block_tree_db_in_memory=*/true, /*chainstate_db_in_memory=*/true, context)};
 
-    for (auto& raw_block : REGTEST_BLOCK_DATA) {
+    for (auto& raw_block : XBTC_REGTEST_BLOCK_DATA) {
         Block block{hex_string_to_byte_vec(raw_block)};
         bool new_block{false};
         chainman->ProcessBlock(block, &new_block);
@@ -1131,13 +1166,15 @@ BOOST_AUTO_TEST_CASE(btck_chainman_regtest_tests)
         auto chainman{create_chainman(
             test_directory, /*reindex=*/false, /*wipe_chainstate=*/false,
             /*block_tree_db_in_memory=*/false, /*chainstate_db_in_memory=*/false, context)};
-        for (const auto& data : REGTEST_BLOCK_DATA) {
+        for (const auto& data : XBTC_REGTEST_BLOCK_DATA) {
             Block block{hex_string_to_byte_vec(data)};
             BlockHeader header = block.GetHeader();
             BlockValidationState state = chainman->ProcessBlockHeader(header);
             BOOST_CHECK(state.GetValidationMode() == ValidationMode::VALID);
             BOOST_CHECK(state.GetBlockValidationResult() == BlockValidationResult::UNSET);
-            BlockTreeEntry entry{*chainman->GetBlockTreeEntry(header.Hash())};
+            auto index = chainman->GetBlockTreeEntry(header.Hash());
+            BOOST_REQUIRE(index);
+            BlockTreeEntry entry{*index};
             BOOST_CHECK(!chainman->GetChain().Contains(entry));
             BlockTreeEntry best_entry{chainman->GetBestEntry()};
             BlockHash hash{entry.GetHash()};
@@ -1145,17 +1182,17 @@ BOOST_AUTO_TEST_CASE(btck_chainman_regtest_tests)
         }
     }
 
-    // Validate 206 regtest blocks in total.
+    // Validate the re-mined signed blocks and their maturity padding.
     // Stop halfway to check that it is possible to continue validating starting
     // from prior state.
-    const size_t mid{REGTEST_BLOCK_DATA.size() / 2};
+    const size_t mid{XBTC_REGTEST_BLOCK_DATA.size() / 2};
 
     {
         auto chainman{create_chainman(
             test_directory, /*reindex=*/false, /*wipe_chainstate=*/false,
             /*block_tree_db_in_memory=*/false, /*chainstate_db_in_memory=*/false, context)};
         for (size_t i{0}; i < mid; i++) {
-            Block block{hex_string_to_byte_vec(REGTEST_BLOCK_DATA[i])};
+            Block block{hex_string_to_byte_vec(XBTC_REGTEST_BLOCK_DATA[i])};
             bool new_block{false};
             BOOST_CHECK(chainman->ProcessBlock(block, &new_block));
             BOOST_CHECK(new_block);
@@ -1166,8 +1203,8 @@ BOOST_AUTO_TEST_CASE(btck_chainman_regtest_tests)
         test_directory, /*reindex=*/false, /*wipe_chainstate=*/false,
         /*block_tree_db_in_memory=*/false, /*chainstate_db_in_memory=*/false, context)};
 
-    for (size_t i{mid}; i < REGTEST_BLOCK_DATA.size(); i++) {
-        Block block{hex_string_to_byte_vec(REGTEST_BLOCK_DATA[i])};
+    for (size_t i{mid}; i < XBTC_REGTEST_BLOCK_DATA.size(); i++) {
+        Block block{hex_string_to_byte_vec(XBTC_REGTEST_BLOCK_DATA[i])};
         bool new_block{false};
         BOOST_CHECK(chainman->ProcessBlock(block, &new_block));
         BOOST_CHECK(new_block);
@@ -1176,11 +1213,11 @@ BOOST_AUTO_TEST_CASE(btck_chainman_regtest_tests)
     auto chain = chainman->GetChain();
     auto tip = chain.Entries().back();
     auto read_block = chainman->ReadBlock(tip).value();
-    check_equal(read_block.ToBytes(), hex_string_to_byte_vec(REGTEST_BLOCK_DATA[REGTEST_BLOCK_DATA.size() - 1]));
+    check_equal(read_block.ToBytes(), hex_string_to_byte_vec(XBTC_REGTEST_BLOCK_DATA[XBTC_REGTEST_BLOCK_DATA.size() - 1]));
 
     auto tip_2 = tip.GetPrevious().value();
     auto read_block_2 = chainman->ReadBlock(tip_2).value();
-    check_equal(read_block_2.ToBytes(), hex_string_to_byte_vec(REGTEST_BLOCK_DATA[REGTEST_BLOCK_DATA.size() - 2]));
+    check_equal(read_block_2.ToBytes(), hex_string_to_byte_vec(XBTC_REGTEST_BLOCK_DATA[XBTC_REGTEST_BLOCK_DATA.size() - 2]));
 
     Txid txid = read_block.Transactions()[0].Txid();
     Txid txid_2 = read_block_2.Transactions()[0].Txid();
@@ -1251,7 +1288,7 @@ BOOST_AUTO_TEST_CASE(btck_chainman_regtest_tests)
     // Validate coin properties
     TransactionOutputView output = coin.GetOutput();
     uint32_t coin_height = coin.GetConfirmationHeight();
-    BOOST_CHECK_EQUAL(coin_height, 143);
+    BOOST_CHECK_EQUAL(coin_height, 143 + XBTC_MATURITY_PADDING);
     BOOST_CHECK_EQUAL(output.Amount(), 3949990974);
 
     // Test script pubkey serialization
@@ -1453,7 +1490,7 @@ BOOST_AUTO_TEST_CASE(btck_set_mock_time_tests)
         test_directory, /*reindex=*/false, /*wipe_chainstate=*/false,
         /*block_tree_db_in_memory=*/true, /*chainstate_db_in_memory=*/true, context)};
 
-    Block block{hex_string_to_byte_vec(REGTEST_BLOCK_DATA[0])};
+    Block block{hex_string_to_byte_vec(XBTC_REGTEST_BLOCK_DATA[0])};
     BlockHeader header{block.GetHeader()};
     const std::chrono::seconds block_time{header.Timestamp()};
 

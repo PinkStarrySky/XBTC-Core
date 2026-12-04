@@ -858,7 +858,7 @@ class BlockHeader : public Handle<btck_BlockHeader, btck_block_header_copy, btck
 {
 public:
     explicit BlockHeader(std::span<const std::byte> raw_header)
-        : Handle{btck_block_header_create(reinterpret_cast<const unsigned char*>(raw_header.data()), raw_header.size())} {}
+        : Handle{raw_header.empty() ? nullptr : btck_block_header_create(raw_header.data(), raw_header.size())} {}
 
     BlockHeader(const BlockHeaderView& view)
         : Handle{view} {}
