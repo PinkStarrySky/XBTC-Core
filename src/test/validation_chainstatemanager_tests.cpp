@@ -36,10 +36,17 @@ using node::SnapshotMetadata;
 
 BOOST_FIXTURE_TEST_SUITE(validation_chainstatemanager_tests, TestingSetup)
 
+// These tests exercise storage and chain selection on a deterministic short
+// chain. They never spend its coinbase outputs.
+struct StorageChainSetup : TestChain100Setup {
+    explicit StorageChainSetup(TestOpts opts = {})
+        : TestChain100Setup{ChainType::REGTEST, std::move(opts), 100} {}
+};
+
 //! Basic tests for ChainstateManager.
 //!
 //! First create a legacy (IBD) chainstate, then create a snapshot chainstate.
-BOOST_FIXTURE_TEST_CASE(chainstatemanager, TestChain100Setup)
+BOOST_FIXTURE_TEST_CASE(chainstatemanager, StorageChainSetup)
 {
     ChainstateManager& manager = *m_node.chainman;
 
@@ -127,7 +134,7 @@ BOOST_FIXTURE_TEST_CASE(chainstatemanager_delete_chainstate_no_mempool, ChainTes
 }
 
 //! Test rebalancing the caches associated with each chainstate.
-BOOST_FIXTURE_TEST_CASE(chainstatemanager_rebalance_caches, TestChain100Setup)
+BOOST_FIXTURE_TEST_CASE(chainstatemanager_rebalance_caches, StorageChainSetup)
 {
     ChainstateManager& manager = *m_node.chainman;
 
@@ -217,20 +224,14 @@ BOOST_FIXTURE_TEST_CASE(chainstatemanager_ibd_exit_after_loading_blocks, ChainTe
     }
 }
 
-struct SnapshotTestSetup : TestChain100Setup {
+struct SnapshotTestSetup : StorageChainSetup {
     // Run with coinsdb on the filesystem to support, e.g., moving invalidated
     // chainstate dirs to "*_invalid".
     //
     // Note that this means the tests run considerably slower than in-memory DB
     // tests, but we can't otherwise test this functionality since it relies on
     // destructive filesystem operations.
-    SnapshotTestSetup() : TestChain100Setup{
-                              {},
-                              {
-                                  .coins_db_in_memory = false,
-                                  .block_tree_db_in_memory = false,
-                              },
-                          }
+    SnapshotTestSetup() : StorageChainSetup{TestOpts{.coins_db_in_memory = false, .block_tree_db_in_memory = false}}
     {
     }
 
@@ -476,7 +477,7 @@ BOOST_FIXTURE_TEST_CASE(chainstatemanager_activate_snapshot, SnapshotTestSetup)
 //!   chainstate only contains fully validated blocks and the other chainstate contains all blocks,
 //!   except those marked assume-valid, because those entries don't HAVE_DATA.
 //!
-BOOST_FIXTURE_TEST_CASE(chainstatemanager_loadblockindex, TestChain100Setup)
+BOOST_FIXTURE_TEST_CASE(chainstatemanager_loadblockindex, StorageChainSetup)
 {
     ChainstateManager& chainman = *Assert(m_node.chainman);
     Chainstate& cs1 = chainman.ActiveChainstate();
@@ -603,7 +604,7 @@ BOOST_FIXTURE_TEST_CASE(chainstatemanager_loadblockindex, TestChain100Setup)
     BOOST_CHECK_EQUAL(cs2.setBlockIndexCandidates.size(), num_indexes - last_assumed_valid_idx + 1);
 }
 
-BOOST_FIXTURE_TEST_CASE(loadblockindex_invalid_descendants, TestChain100Setup)
+BOOST_FIXTURE_TEST_CASE(loadblockindex_invalid_descendants, StorageChainSetup)
 {
     LOCK(Assert(m_node.chainman)->GetMutex());
     // consider the chain of blocks grand_parent <- parent <- child
@@ -630,7 +631,7 @@ BOOST_FIXTURE_TEST_CASE(loadblockindex_invalid_descendants, TestChain100Setup)
 
 //! Verify that ReconsiderBlock clears failure flags for the target block, its ancestors, and descendants,
 //! but not for sibling forks that diverge from a shared ancestor.
-BOOST_FIXTURE_TEST_CASE(invalidate_block_and_reconsider_fork, TestChain100Setup)
+BOOST_FIXTURE_TEST_CASE(invalidate_block_and_reconsider_fork, StorageChainSetup)
 {
     ChainstateManager& chainman = *Assert(m_node.chainman);
     Chainstate& chainstate = chainman.ActiveChainstate();

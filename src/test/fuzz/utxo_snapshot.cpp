@@ -40,6 +40,8 @@ using node::SnapshotMetadata;
 
 namespace {
 
+// Snapshot tests use only coinbase transactions and never spend their outputs.
+constexpr int SNAPSHOT_HEIGHT{200};
 const std::vector<std::shared_ptr<CBlock>>* g_chain;
 TestingSetup* g_setup{nullptr};
 
@@ -60,7 +62,7 @@ void sanity_check_snapshot()
     auto& cs{node.chainman->ActiveChainstate()};
     cs.ForceFlushStateToDisk(/*wipe_cache=*/false);
     const auto stats{*Assert(kernel::ComputeUTXOStats(kernel::CoinStatsHashType::HASH_SERIALIZED, cs.CoinsDB(), node.chainman->m_blockman))};
-    const auto cp_au_data{*Assert(node.chainman->GetParams().AssumeutxoForHeight(2 * COINBASE_MATURITY))};
+    const auto cp_au_data{*Assert(node.chainman->GetParams().AssumeutxoForHeight(SNAPSHOT_HEIGHT))};
     Assert(stats.nHeight == cp_au_data.height);
     Assert(stats.nTransactions + 1 == cp_au_data.m_chain_tx_count); // +1 for the genesis tx.
     Assert(stats.hashBlock == cp_au_data.blockhash);
@@ -71,7 +73,7 @@ template <bool INVALID>
 void initialize_chain()
 {
     const auto params{CreateChainParams(ArgsManager{}, ChainType::REGTEST)};
-    static const auto chain{CreateBlockChain(2 * COINBASE_MATURITY, *params)};
+    static const auto chain{CreateBlockChain(SNAPSHOT_HEIGHT, *params)};
     g_chain = &chain;
     FakeNodeClock node_clock{chain.back()->Time()};
 
@@ -104,7 +106,7 @@ void utxo_snapshot_fuzz(FuzzBufferType buffer)
 {
     SeedRandomStateForTest(SeedRand::ZEROS);
     FuzzedDataProvider fuzzed_data_provider(buffer.data(), buffer.size());
-    FakeNodeClock node_clock{ConsumeTime(fuzzed_data_provider, /*min=*/1296688602)}; // regtest genesis block timestamp
+    FakeNodeClock node_clock{ConsumeTime(fuzzed_data_provider, /*min=*/1758009600)}; // regtest genesis block timestamp
     auto& setup{*g_setup};
     bool dirty_chainman{false}; // Reuse the global chainman, but reset it when it is dirty
     auto& chainman{*setup.m_node.chainman};
@@ -121,9 +123,9 @@ void utxo_snapshot_fuzz(FuzzBufferType buffer)
             outfile << std::span{metadata};
         } else {
             auto msg_start = chainman.GetParams().MessageStart();
-            int base_blockheight{fuzzed_data_provider.ConsumeIntegralInRange<int>(1, 2 * COINBASE_MATURITY)};
+            int base_blockheight{fuzzed_data_provider.ConsumeIntegralInRange<int>(1, SNAPSHOT_HEIGHT)};
             uint256 base_blockhash{g_chain->at(base_blockheight - 1)->GetHash()};
-            uint64_t m_coins_count{fuzzed_data_provider.ConsumeIntegralInRange<uint64_t>(1, 3 * COINBASE_MATURITY)};
+            uint64_t m_coins_count{fuzzed_data_provider.ConsumeIntegralInRange<uint64_t>(1, SNAPSHOT_HEIGHT * 3 / 2)};
             SnapshotMetadata metadata{msg_start, base_blockhash, m_coins_count};
             outfile << metadata;
         }

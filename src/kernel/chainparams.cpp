@@ -538,6 +538,23 @@ public:
         fDefaultConsistencyChecks = true;
         m_is_mockable_chain = true;
 
+        // Deterministic isolated fixtures, for the chainstate unit tests and
+        // utxo_snapshot fuzz target respectively.
+        m_assumeutxo_data = {
+            {
+                .height = 110,
+                .hash_serialized = AssumeutxoHash{uint256{"86e9a1205b418b16dde3a18a78c730e30137e28466bda5dbf6b33ab8fc05447c"}},
+                .m_chain_tx_count = 111,
+                .blockhash = uint256{"02059ba13fee36d8f2b5dd67193341e05d4d3f671cb3847989d122c6793b7f46"},
+            },
+            {
+                .height = 200,
+                .hash_serialized = AssumeutxoHash{uint256{"17dcc016d188d16068907cdeb38b75691a118d43053b8cd6a25969419381d13a"}},
+                .m_chain_tx_count = 201,
+                .blockhash = uint256{"4111f1d02c86d5b632f5fd8018adf8b9289926a39ab490bb8cc8361574d06117"},
+            },
+        };
+
         chainTxData = {};
 
         base58Prefixes[PUBKEY_ADDRESS] = std::vector<unsigned char>(1,111);

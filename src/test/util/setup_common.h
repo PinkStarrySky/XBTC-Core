@@ -7,6 +7,7 @@
 
 #include <common/args.h> // IWYU pragma: export
 #include <consensus/amount.h>
+#include <consensus/consensus.h>
 #include <kernel/caches.h>
 #include <key.h>
 #include <node/caches.h>
@@ -134,12 +135,13 @@ class CBlock;
 class CScript;
 
 /**
- * Testing fixture that pre-creates a 100-block REGTEST-mode block chain
+ * Regtest fixture with a mature coinbase by default, or the short 100-block storage fixture.
  */
 struct TestChain100Setup : public TestingSetup {
     TestChain100Setup(
         ChainType chain_type = ChainType::REGTEST,
-        TestOpts = {});
+        TestOpts = {},
+        int initial_blocks = COINBASE_MATURITY);
 
     /**
      * Create a new block with just given transactions, coinbase paying to
@@ -228,7 +230,7 @@ struct TestChain100Setup : public TestingSetup {
      */
     std::vector<CTransactionRef> PopulateMempool(FastRandomContext& det_rand, size_t num_transactions, bool submit);
 
-    FakeNodeClock m_clock{std::chrono::seconds{1598887952}}; // 2020-08-31, arbitrary
+    FakeNodeClock m_clock{std::chrono::seconds{1758009601}}; // First second after the XBTC regtest genesis
     std::vector<CTransactionRef> m_coinbase_txns; // For convenience, coinbase transactions
     CKey coinbaseKey; // private/public key needed to spend coinbase transactions
 };

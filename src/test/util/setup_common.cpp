@@ -414,21 +414,23 @@ TestingSetup::TestingSetup(
 
 TestChain100Setup::TestChain100Setup(
     const ChainType chain_type,
-    TestOpts opts)
+    TestOpts opts,
+    int initial_blocks)
     : TestingSetup{ChainType::REGTEST, opts}
 {
     constexpr std::array<unsigned char, 32> vchKey = {
         {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1}};
     coinbaseKey.Set(vchKey.begin(), vchKey.end(), true);
 
-    // Generate a 100-block chain:
-    this->mineBlocks(COINBASE_MATURITY);
+    assert(initial_blocks == 100 || initial_blocks == COINBASE_MATURITY);
+    this->mineBlocks(initial_blocks);
 
     {
         LOCK(::cs_main);
         assert(
             m_node.chainman->ActiveChain().Tip()->GetBlockHash().ToString() ==
-            "0ee6e270d6594249e548110619f7bd690695beb219b915da4a2e84e2b61ed60f");
+            (initial_blocks == 100 ? "0cc0b45c8f26944a78b5e1fb7528700c7e68bb35bf6bb4c80b1e1b804d374e05" :
+                                     "46d6bbd15932424ff3a2faa1508035cc378b5d22e1dfba5c0865597cb0b39331"));
     }
 }
 
