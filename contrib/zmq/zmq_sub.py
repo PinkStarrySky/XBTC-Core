@@ -6,8 +6,8 @@
 """
     ZMQ example using python3's asyncio
 
-    Bitcoin should be started with the command line arguments:
-        bitcoind -testnet4 -daemon \
+    XBTC Core should be started with the command line arguments:
+        xbtcd -regtest -daemon \
                 -zmqpubrawtx=tcp://127.0.0.1:28332 \
                 -zmqpubrawblock=tcp://127.0.0.1:28332 \
                 -zmqpubhashtx=tcp://127.0.0.1:28332 \
@@ -63,7 +63,8 @@ class ZMQHandler():
             print(body.hex())
         elif topic == b"rawblock":
             print('- RAW BLOCK HEADER ('+sequence+') -')
-            print(body[:80].hex())
+            header_size = 164 if body[3] & 0x80 else 80
+            print(body[:header_size].hex())
         elif topic == b"rawtx":
             print('- RAW TX ('+sequence+') -')
             print(body.hex())

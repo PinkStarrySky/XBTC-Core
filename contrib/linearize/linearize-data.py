@@ -7,26 +7,30 @@
 # file COPYING or http://www.opensource.org/licenses/mit-license.php.
 #
 
-import struct
 import re
 import os
 import os.path
 import sys
-import hashlib
+from pathlib import Path
 import datetime
 import time
 import glob
 from collections import namedtuple
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "test" / "functional"))
+from test_framework.xbtc_header import EXTENSION, LEGACY, header_trace
+
 settings = {}
 
 def calc_hash_str(blk_hdr):
-    blk_hdr_hash = hashlib.sha256(hashlib.sha256(blk_hdr).digest()).digest()
-    return blk_hdr_hash[::-1].hex()
+    return header_trace(blk_hdr)["block_hash"].hex()
 
 def get_blk_dt(blk_hdr):
-    members = struct.unpack("<I", blk_hdr[68:68+4])
-    nTime = members[0]
+    nTime = LEGACY.unpack_from(blk_hdr)[3]
+    if len(blk_hdr) > LEGACY.size:
+        fields = EXTENSION.unpack_from(blk_hdr, LEGACY.size)
+        if fields[5] & 4:
+            nTime = (nTime + fields[3]) & 0xffffffff
     dt = datetime.datetime.fromtimestamp(nTime)
     dt_ym = datetime.datetime(dt.year, dt.month, 1)
     return (dt_ym, nTime)
@@ -222,10 +226,17 @@ class BlockDataCopier:
                 # found.
                 self.inF.seek(-7, os.SEEK_CUR)
                 continue
-            inLenLE = inhdr[4:]
-            su = struct.unpack("<I", inLenLE)
-            inLen = su[0] - 80 # length without header
-            blk_hdr = self.read_xored(self.inF, 80)
+            block_size = int.from_bytes(inhdr[4:], "little")
+            if not LEGACY.size < block_size <= 4_000_000:
+                raise ValueError(f"Invalid block size {block_size}")
+            blk_hdr = self.read_xored(self.inF, LEGACY.size)
+            if len(blk_hdr) != LEGACY.size:
+                raise EOFError("Truncated block header")
+            if blk_hdr[3] & 0x80:
+                if block_size <= LEGACY.size + EXTENSION.size:
+                    raise ValueError("Invalid extended block size")
+                blk_hdr += self.read_xored(self.inF, EXTENSION.size)
+            inLen = block_size - len(blk_hdr)
             inExtent = BlockExtent(self.inFn, self.inF.tell(), inhdr, blk_hdr, inLen)
 
             self.hash_str = calc_hash_str(blk_hdr)
@@ -287,9 +298,9 @@ if __name__ == '__main__':
     settings['rev_hash_bytes'] = settings['rev_hash_bytes'].lower()
 
     if 'netmagic' not in settings:
-        settings['netmagic'] = 'f9beb4d9'
+        settings['netmagic'] = '58424321'
     if 'genesis' not in settings:
-        settings['genesis'] = '000000000019d6689c085ae165831e934ff763ae46a2a6c172b3f1b60a8ce26f'
+        settings['genesis'] = '00000ff9aecbde095b1baaae5f725db579251deb1e83f30c1aa5c5afd0cd6815'
     if 'input' not in settings:
         settings['input'] = 'input'
     if 'hashlist' not in settings:
