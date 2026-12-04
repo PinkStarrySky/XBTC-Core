@@ -34,6 +34,8 @@ from test_framework.util import (
     assert_not_equal,
 )
 
+from test_framework.xbtc_header import EXTENSION, LEGACY, header_trace
+
 MAX_LOCATOR_SZ = 101
 MAX_BLOCK_WEIGHT = 4000000
 MAX_BLOCK_SIGOPS_COST = 80000
@@ -739,58 +741,62 @@ class CTransaction:
 
 
 class CBlockHeader:
-    __slots__ = ("hashMerkleRoot", "hashPrevBlock", "nBits", "nNonce",
-                 "nTime", "nVersion")
+    __slots__ = ("hashMerkleRoot", "hashPrevBlock", "nBits", "nNonce", "nTime", "nVersion",
+                 "m_header_v2", "m_nonce2", "m_nonce3", "m_extranonce", "m_time_offset", "m_txcount",
+                 "m_flags", "m_xor_key_mask_clear_bits", "m_xor_key", "m_height", "m_mm_rhs")
 
     def __init__(self, header=None):
         if header is None:
             self.set_null()
         else:
-            self.nVersion = header.nVersion
-            self.hashPrevBlock = header.hashPrevBlock
-            self.hashMerkleRoot = header.hashMerkleRoot
-            self.nTime = header.nTime
-            self.nBits = header.nBits
-            self.nNonce = header.nNonce
+            for field in CBlockHeader.__slots__:
+                setattr(self, field, getattr(header, field))
 
     def set_null(self):
+        for field in CBlockHeader.__slots__:
+            setattr(self, field, 0)
         self.nVersion = 4
-        self.hashPrevBlock = 0
-        self.hashMerkleRoot = 0
-        self.nTime = 0
-        self.nBits = 0
-        self.nNonce = 0
+        self.m_header_v2 = False
 
     def deserialize(self, f):
-        self.nVersion = int.from_bytes(f.read(4), "little", signed=True)
-        self.hashPrevBlock = deser_uint256(f)
-        self.hashMerkleRoot = deser_uint256(f)
-        self.nTime = int.from_bytes(f.read(4), "little")
-        self.nBits = int.from_bytes(f.read(4), "little")
-        self.nNonce = int.from_bytes(f.read(4), "little")
+        self.set_null()
+        version, prev, root, self.nTime, self.nBits, self.nNonce = LEGACY.unpack(f.read(LEGACY.size))
+        self.m_header_v2 = bool(version & (1 << 31))
+        self.nVersion = version & 0x7fffffff
+        self.hashPrevBlock = int.from_bytes(prev, "little")
+        self.hashMerkleRoot = int.from_bytes(root, "little")
+        if self.m_header_v2:
+            (self.m_nonce2, self.m_nonce3, extra, self.m_time_offset, self.m_txcount,
+             self.m_flags, self.m_xor_key_mask_clear_bits, key, self.m_height, rhs) = EXTENSION.unpack(f.read(EXTENSION.size))
+            self.m_extranonce = int.from_bytes(extra, "little")
+            self.m_xor_key = int.from_bytes(key, "little")
+            self.m_mm_rhs = int.from_bytes(rhs, "little")
+            if self.m_flags & 4:
+                self.nTime = (self.nTime + self.m_time_offset) & 0xffffffff
 
     def serialize(self):
         return self._serialize_header()
 
     def _serialize_header(self):
-        r = b""
-        r += self.nVersion.to_bytes(4, "little", signed=True)
-        r += ser_uint256(self.hashPrevBlock)
-        r += ser_uint256(self.hashMerkleRoot)
-        r += self.nTime.to_bytes(4, "little")
-        r += self.nBits.to_bytes(4, "little")
-        r += self.nNonce.to_bytes(4, "little")
-        return r
+        version = (self.nVersion & 0x7fffffff) | (int(self.m_header_v2) << 31)
+        wire_time = (self.nTime - self.m_time_offset) & 0xffffffff if self.m_flags & 4 else self.nTime
+        base = LEGACY.pack(version, ser_uint256(self.hashPrevBlock), ser_uint256(self.hashMerkleRoot),
+                           wire_time, self.nBits, self.nNonce)
+        if not self.m_header_v2:
+            return base
+        return base + EXTENSION.pack(self.m_nonce2, self.m_nonce3, self.m_extranonce.to_bytes(16, "little"),
+                                     self.m_time_offset, self.m_txcount, self.m_flags, self.m_xor_key_mask_clear_bits,
+                                     self.m_xor_key.to_bytes(16, "little"), self.m_height, ser_uint256(self.m_mm_rhs))
 
     @property
     def hash_hex(self):
         """Return block header hash as hex string."""
-        return hash256(self._serialize_header())[::-1].hex()
+        return header_trace(self._serialize_header())["block_hash"].hex()
 
     @property
     def hash_int(self):
         """Return block header hash as integer."""
-        return uint256_from_str(hash256(self._serialize_header()))
+        return int.from_bytes(header_trace(self._serialize_header())["block_hash"], "big")
 
     def __repr__(self):
         return "CBlockHeader(nVersion=%i hashPrevBlock=%064x hashMerkleRoot=%064x nTime=%s nBits=%08x nNonce=%08x)" \

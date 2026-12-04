@@ -2,10 +2,13 @@
 // Distributed under the MIT software license, see the accompanying
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
+#include <chain.h>
 #include <crypto/common.h>
 #include <crypto/siphash.h>
 #include <hash.h>
+#include <streams.h>
 #include <test/data/siphash.json.h>
+#include <test/data/xbtc_headers.json.h>
 #include <test/util/json.h>
 #include <test/util/setup_common.h>
 #include <uint256.h>
@@ -14,6 +17,41 @@
 #include <boost/test/unit_test.hpp>
 
 BOOST_FIXTURE_TEST_SUITE(hash_tests, BasicTestingSetup)
+
+BOOST_AUTO_TEST_CASE(xbtc_headers)
+{
+    for (UniValue tests{read_json(json_tests::xbtc_headers)}; const auto& test : tests.getValues()) {
+        const auto bytes = ParseHex(test["wire"].get_str());
+        DataStream input{bytes};
+        CBlockHeader header;
+        input >> header;
+        BOOST_REQUIRE(input.empty());
+        BOOST_CHECK_EQUAL(header.GetHash().GetHex(), test["block_hash"].get_str());
+        DataStream output;
+        output << header;
+        BOOST_CHECK_EQUAL(HexStr(output), test["wire"].get_str());
+
+        CBlockIndex prev;
+        prev.phashBlock = &header.hashPrevBlock;
+        CBlockIndex entry{header};
+        entry.pprev = &prev;
+        entry.nHeight = header.m_height;
+        BOOST_CHECK_EQUAL(entry.GetBlockHeader().GetHash().GetHex(), header.GetHash().GetHex());
+
+        CDiskBlockIndex disk_entry{&entry};
+        DataStream disk;
+        disk << disk_entry;
+        CDiskBlockIndex loaded;
+        disk >> loaded;
+        BOOST_CHECK(disk.empty());
+        BOOST_CHECK_EQUAL(loaded.ConstructBlockHash().GetHex(), header.GetHash().GetHex());
+
+        for (size_t length = 0; length < bytes.size(); ++length) {
+            SpanReader truncated{std::as_bytes(std::span{bytes}.first(length))};
+            BOOST_CHECK_THROW(truncated >> header, std::ios_base::failure);
+        }
+    }
+}
 
 static uint64_t FromHex64(const UniValue& value) { return ToIntegral<uint64_t>(value.get_str(), /*base=*/16).value(); }
 static uint256 FromHex256(const UniValue& value) { return uint256{ParseHex(value.get_str())}; }

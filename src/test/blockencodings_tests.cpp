@@ -151,6 +151,34 @@ struct TestPartiallyDownloadedBlock : PartiallyDownloadedBlock {
     size_t GetExtraCount() const { return extra_count; }
 };
 
+BOOST_AUTO_TEST_CASE(ExtendedHeaderRoundTrip)
+{
+    auto ctx = FastRandomContext(uint256{123});
+    CBlock block{BuildBlockTestCase(ctx)};
+    block.m_header_v2 = true;
+    block.m_flags = 7;
+    block.m_height = 42;
+    block.m_txcount = block.vtx.size();
+    block.m_time_offset = 123;
+    block.m_xor_key.begin()[0] = 123;
+    block.m_xor_key_mask_clear_bits = 17;
+    block.m_mm_rhs = ctx.rand256();
+
+    CBlockHeaderAndShortTxIDs encoded{block, ctx.rand64()};
+    DataStream wire;
+    wire << encoded;
+    CBlockHeaderAndShortTxIDs decoded;
+    wire >> decoded;
+    BOOST_CHECK_EQUAL(decoded.header.GetHash(), block.GetHash());
+    BOOST_CHECK_EQUAL(decoded.GetShortID(block.vtx[1]->GetWitnessHash()), encoded.GetShortID(block.vtx[1]->GetWitnessHash()));
+
+    PartiallyDownloadedBlock pending(m_node.mempool.get());
+    BOOST_REQUIRE_EQUAL(pending.InitData(decoded, {}), READ_STATUS_OK);
+    CBlock restored;
+    BOOST_REQUIRE_EQUAL(pending.FillBlock(restored, {block.vtx[1], block.vtx[2]}, true), READ_STATUS_OK);
+    BOOST_CHECK_EQUAL(restored.GetHash(), block.GetHash());
+}
+
 BOOST_AUTO_TEST_CASE(NonCoinbasePreforwardRTTest)
 {
     CTxMemPool& pool = *Assert(m_node.mempool);

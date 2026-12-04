@@ -92,7 +92,7 @@ struct HeadersGeneratorSetup : public RegTestingSetup {
                 /*minimum_required_work=*/CHAIN_WORK};
     }
 
-private:
+protected:
     /** Search for a nonce to meet (regtest) proof of work */
     void FindProofOfWork(CBlockHeader& starting_header);
     /**
@@ -141,6 +141,52 @@ std::vector<CBlockHeader> HeadersGeneratorSetup::GenerateHeaders(
 // 3. Repeat the second set of headers in both phases to demonstrate behavior
 //    when the chain a peer provides has too little work.
 BOOST_FIXTURE_TEST_SUITE(headers_sync_chainwork_tests, HeadersGeneratorSetup)
+
+BOOST_AUTO_TEST_CASE(xbtc_extended_header_redownload)
+{
+    auto params = Params().GetConsensus();
+    params.Blake2bHeight = 1;
+    const HeadersSyncParams sync{.commitment_period = 1, .redownload_buffer_size = 1};
+    std::vector<CBlockHeader> headers;
+    for (int i = 1; i <= 5; ++i) {
+        CBlockHeader header;
+        header.hashPrevBlock = headers.empty() ? genesis.GetHash() : headers.back().GetHash();
+        header.nVersion = 4;
+        header.m_header_v2 = true;
+        header.m_height = i;
+        header.nTime = genesis.nTime + i;
+        header.nBits = genesis.nBits;
+        header.m_nonce2 = i;
+        header.m_flags = 4 | (i % 4);
+        header.m_time_offset = i + 10;
+        header.m_extranonce.begin()[3] = i;
+        header.m_txcount = i + 1;
+        FindProofOfWork(header);
+        headers.push_back(header);
+    }
+
+    auto new_state = [&] {
+        return HeadersSyncState{0, params, sync, chain_start,
+                                chain_start.nChainWork + 5 * GetBlockProof(headers.front()).GetLow64()};
+    };
+    auto state = new_state();
+    BOOST_REQUIRE(state.ProcessNextHeaders(headers, true).success);
+    BOOST_REQUIRE_EQUAL(state.GetState(), State::REDOWNLOAD);
+    auto first = state.ProcessNextHeaders(std::span(headers).first(3), true);
+    BOOST_REQUIRE(first.success);
+    BOOST_REQUIRE_EQUAL(first.pow_validated_headers.size(), 2U);
+    auto rest = state.ProcessNextHeaders(std::span(headers).subspan(3), false);
+    BOOST_REQUIRE(rest.success);
+    BOOST_REQUIRE_EQUAL(rest.pow_validated_headers.size(), 3U);
+    for (size_t i = 0; i < headers.size(); ++i) {
+        const auto& result = i < 2 ? first.pow_validated_headers[i] : rest.pow_validated_headers[i - 2];
+        BOOST_CHECK_EQUAL(result.GetHash(), headers[i].GetHash());
+    }
+
+    auto invalid = new_state();
+    ++headers[0].m_height;
+    BOOST_CHECK(!invalid.ProcessNextHeaders(headers, true).success);
+}
 
 BOOST_AUTO_TEST_CASE(sneaky_redownload)
 {
