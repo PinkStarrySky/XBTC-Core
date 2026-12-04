@@ -793,6 +793,15 @@ static bool AppInitServers(NodeContext& node)
 // Parameter interaction based on rules
 void InitParameterInteraction(ArgsManager& args)
 {
+    // Public test chains share their P2P magic with Bitcoin. Require
+    // explicit peers even if addrman contains addresses from an earlier run.
+    const ChainType chain_type{args.GetChainType()};
+    if (chain_type == ChainType::TESTNET || chain_type == ChainType::TESTNET4 || chain_type == ChainType::SIGNET) {
+        if (args.SoftSetArg("-connect", "0")) {
+            LogInfo("Automatic outbound connections disabled on this XBTC test chain. Use -connect to specify peers.");
+        }
+    }
+
     // when specifying an explicit binding address, you want to listen on it
     // even when -connect or -proxy is specified
     if (!args.GetArgs("-bind").empty()) {
