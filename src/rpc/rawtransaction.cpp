@@ -687,7 +687,16 @@ static RPCMethod combinerawtransaction()
 
     // Use CTransaction for the constant parts of the
     // transaction to avoid rehashing.
-    const CTransaction txConst(mergedTx);
+    std::vector<CTxOut> spent_outputs;
+    for (const auto& input : mergedTx.vin) {
+        const auto& coin = view.AccessCoin(input.prevout);
+        if (coin.IsSpent()) throw JSONRPCError(RPC_VERIFY_ERROR, "Input not found or already spent");
+        spent_outputs.push_back(coin.out);
+    }
+    // The compatibility check above requires identical inputs, outputs, sequence,
+    // version and locktime across all variants. These are precisely the aggregates.
+    PrecomputedTransactionData txdata;
+    txdata.Init(mergedTx, std::move(spent_outputs), /*force=*/true);
     // Sign what we can:
     for (unsigned int i = 0; i < mergedTx.vin.size(); i++) {
         CTxIn& txin = mergedTx.vin[i];
@@ -700,10 +709,10 @@ static RPCMethod combinerawtransaction()
         // ... and merge in other signatures:
         for (const CMutableTransaction& txv : txVariants) {
             if (txv.vin.size() > i) {
-                sigdata.MergeSignatureData(DataFromTransaction(txv, i, coin.out));
+                sigdata.MergeSignatureData(DataFromTransaction(txv, i, coin.out, &txdata));
             }
         }
-        ProduceSignature(DUMMY_SIGNING_PROVIDER, MutableTransactionSignatureCreator(mergedTx, i, coin.out.nValue, {.sighash_type = SIGHASH_ALL}), coin.out.scriptPubKey, sigdata);
+        ProduceSignature(DUMMY_SIGNING_PROVIDER, MutableTransactionSignatureCreator(mergedTx, i, coin.out.nValue, &txdata, {.sighash_type = SIGHASH_ALL}), coin.out.scriptPubKey, sigdata);
 
         UpdateInput(txin, sigdata);
     }

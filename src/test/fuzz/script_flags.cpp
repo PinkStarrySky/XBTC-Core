@@ -52,7 +52,9 @@ FUZZ_TARGET(script_flags)
             spent_outputs.push_back(prevout);
         }
         PrecomputedTransactionData txdata;
-        txdata.Init(tx, std::move(spent_outputs));
+        txdata.Init(tx, std::move(spent_outputs), /*force=*/true);
+        // The unified signature hash changes the message, so only vary restriction flags.
+        fuzzed_flags &= ~SCRIPT_VERIFY_UNIFIED_SIGHASH;
 
         for (unsigned i = 0; i < tx.vin.size(); ++i) {
             const CTxOut& prevout = txdata.m_spent_outputs.at(i);

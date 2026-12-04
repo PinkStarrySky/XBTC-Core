@@ -31,6 +31,11 @@ struct bilingual_str;
 struct CMutableTransaction;
 struct SignatureData;
 
+/** Standard signature verification flags for transactions being signed on this chain. */
+script_verify_flags SigningVerificationFlags();
+/** The reference wallet opts into the fork signature hash wherever the fork is scheduled. */
+int DefaultWalletSighash();
+
 struct SignOptions {
     int sighash_type{SIGHASH_DEFAULT};
 };
@@ -123,7 +128,7 @@ struct SignatureData {
 bool ProduceSignature(const SigningProvider& provider, const BaseSignatureCreator& creator, const CScript& scriptPubKey, SignatureData& sigdata);
 
 /** Extract signature data from a transaction input, and insert it. */
-SignatureData DataFromTransaction(const CMutableTransaction& tx, unsigned int nIn, const CTxOut& txout);
+SignatureData DataFromTransaction(const CMutableTransaction& tx, unsigned int nIn, const CTxOut& txout, const PrecomputedTransactionData* txdata = nullptr);
 void UpdateInput(CTxIn& input, const SignatureData& data);
 
 /** Check whether a scriptPubKey is known to be segwit. */

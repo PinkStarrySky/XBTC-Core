@@ -925,7 +925,7 @@ RPCMethod signrawtransactionwithwallet()
 
     std::optional<int> nHashType = ParseSighashString(request.params[2]);
     if (!nHashType) {
-        nHashType = SIGHASH_DEFAULT;
+        nHashType = DefaultWalletSighash();
     }
 
     // Script verification errors

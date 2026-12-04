@@ -198,11 +198,12 @@ bool static IsLowDERSignature(const valtype &vchSig, ScriptError* serror) {
     return true;
 }
 
-bool static IsDefinedHashtypeSignature(const valtype &vchSig) {
+bool static IsDefinedHashtypeSignature(const valtype &vchSig, script_verify_flags flags) {
     if (vchSig.size() == 0) {
         return false;
     }
     unsigned char nHashType = vchSig[vchSig.size() - 1] & (~(SIGHASH_ANYONECANPAY));
+    if (flags & SCRIPT_VERIFY_UNIFIED_SIGHASH) nHashType &= ~SIGHASH_UNIFIED;
     if (nHashType < SIGHASH_ALL || nHashType > SIGHASH_SINGLE)
         return false;
 
@@ -220,7 +221,7 @@ bool CheckSignatureEncoding(const std::vector<unsigned char> &vchSig, script_ver
     } else if ((flags & SCRIPT_VERIFY_LOW_S) != 0 && !IsLowDERSignature(vchSig, serror)) {
         // serror is set
         return false;
-    } else if ((flags & SCRIPT_VERIFY_STRICTENC) != 0 && !IsDefinedHashtypeSignature(vchSig)) {
+    } else if ((flags & SCRIPT_VERIFY_STRICTENC) != 0 && !IsDefinedHashtypeSignature(vchSig, flags)) {
         return set_error(serror, SCRIPT_ERR_SIG_HASHTYPE);
     }
     return true;
@@ -347,7 +348,7 @@ static bool EvalChecksigPreTapscript(const valtype& vchSig, const valtype& vchPu
         //serror is set
         return false;
     }
-    fSuccess = checker.CheckECDSASignature(vchSig, vchPubKey, scriptCode, sigversion);
+    fSuccess = checker.CheckECDSASignature(vchSig, vchPubKey, scriptCode, sigversion, flags);
 
     if (!fSuccess && (flags & SCRIPT_VERIFY_NULLFAIL) && vchSig.size())
         return set_error(serror, SCRIPT_ERR_SIG_NULLFAIL);
@@ -378,7 +379,7 @@ static bool EvalChecksigTapscript(const valtype& sig, const valtype& pubkey, Scr
     if (pubkey.size() == 0) {
         return set_error(serror, SCRIPT_ERR_TAPSCRIPT_EMPTY_PUBKEY);
     } else if (pubkey.size() == 32) {
-        if (success && !checker.CheckSchnorrSignature(sig, pubkey, sigversion, execdata, serror)) {
+        if (success && !checker.CheckSchnorrSignature(sig, pubkey, sigversion, execdata, serror, flags)) {
             return false; // serror is set
         }
     } else {
@@ -1175,7 +1176,7 @@ bool EvalScript(std::vector<std::vector<unsigned char> >& stack, const CScript& 
                         }
 
                         // Check signature
-                        bool fOk = checker.CheckECDSASignature(vchSig, vchPubKey, scriptCode, sigversion);
+                        bool fOk = checker.CheckECDSASignature(vchSig, vchPubKey, scriptCode, sigversion, flags);
 
                         if (fOk) {
                             isig++;
@@ -1474,6 +1475,7 @@ template void PrecomputedTransactionData::Init(const CMutableTransaction& txTo, 
 template PrecomputedTransactionData::PrecomputedTransactionData(const CTransaction& txTo);
 template PrecomputedTransactionData::PrecomputedTransactionData(const CMutableTransaction& txTo);
 
+static const HashWriter HASHER_UNIFIED_SIGHASH{TaggedHash("UnifiedSighash")};
 const HashWriter HASHER_TAPSIGHASH{TaggedHash("TapSighash")};
 const HashWriter HASHER_TAPLEAF{TaggedHash("TapLeaf")};
 const HashWriter HASHER_TAPBRANCH{TaggedHash("TapBranch")};
@@ -1608,6 +1610,128 @@ void SigHashCache::Store(int32_t hash_type, const CScript& script_code, const Ha
 }
 
 template <class T>
+bool SignatureHashUnified(uint256& hash_out, const CScript& scriptCode, const T& txTo, unsigned int nIn, int32_t nHashType, SigVersion sigversion, const PrecomputedTransactionData& cache, const ScriptExecutionData* execdata, MissingDataBehavior mdb)
+{
+    assert(nIn < txTo.vin.size());
+    const bool taproot{sigversion == SigVersion::TAPROOT || sigversion == SigVersion::TAPSCRIPT};
+    assert(sigversion == SigVersion::BASE || sigversion == SigVersion::WITNESS_V0 || taproot);
+    // Taproot commits to context that is not in the transaction, so refuse to
+    // sign without it rather than sign over less.
+    if (taproot && (execdata == nullptr || !execdata->m_annex_init)) return HandleMissingData(mdb);
+
+    // Needed for every script type, not just taproot, despite the name. The flag
+    // means the spent-amount and spent-script aggregates have been computed, and
+    // this message commits to both on every input: committing to every spent
+    // amount is what closes CVE-2020-14199, which is the reason a bare or segwit
+    // v0 input opts in at all. They live behind a taproot-named flag only
+    // because BIP341 is what introduced them.
+    if (!(cache.m_bip341_taproot_ready && cache.m_spent_outputs_ready)) return HandleMissingData(mdb);
+
+    // This message is only defined for signatures that opted in.
+    if (!(nHashType & SIGHASH_UNIFIED)) return false;
+    // Each script type keeps the reading it has today, so opting in changes the
+    // message and nothing else. The legacy algorithm takes SINGLE and NONE by
+    // their low bits and everything else as ALL, and bare, P2SH and segwit v0
+    // keep that. BIP341 instead refuses a hash type it does not define, at
+    // consensus rather than by policy, and taproot and tapscript keep that: the
+    // bytes it reserved stay reserved.
+    const int32_t output_type{nHashType & 0x1f};
+    if (taproot) {
+        if (nHashType & ~(0x1f | SIGHASH_ANYONECANPAY | SIGHASH_UNIFIED)) return false;
+        if (output_type != SIGHASH_ALL && output_type != SIGHASH_NONE && output_type != SIGHASH_SINGLE) return false;
+    }
+    const bool anyonecanpay{!!(nHashType & SIGHASH_ANYONECANPAY)};
+
+    HashWriter ss{HASHER_UNIFIED_SIGHASH};
+
+    // Domain-separate the script types, so a signature made for one is never
+    // valid for another. Deliberately not defaulted: a script version added
+    // later must be given its own value here rather than silently sharing the
+    // one for bare inputs, which would be a cross-type collision of exactly the
+    // kind this byte exists to prevent.
+    uint8_t script_type;
+    switch (sigversion) {
+    case SigVersion::BASE: script_type = 0; break;
+    case SigVersion::WITNESS_V0: script_type = 1; break;
+    case SigVersion::TAPROOT: script_type = 2; break;
+    case SigVersion::TAPSCRIPT: script_type = 3; break;
+    default: assert(false);
+    }
+    // Laid out as BIP341 lays out its message, so the two can be read side by
+    // side. The epoch is BIP341's, kept so a later revision has the same room
+    // to move that BIP341 left itself.
+    static constexpr uint8_t EPOCH = 0;
+    ss << EPOCH;
+    // One byte, as BIP341 writes it and as the signature carries it: consensus
+    // reads the hash type from the last byte of the signature, so a wider field
+    // could hold a value no verifier would ever reconstruct.
+    ss << static_cast<uint8_t>(nHashType);
+
+    // Transaction level data. The locktime is committed to as five bytes rather
+    // than the four it occupies today: four run out on 2106-02-07, and a
+    // hardfork that widened the field later would otherwise have to change this
+    // message and invalidate every signature made under it. The fifth byte is
+    // zero until something sets it.
+    ss << txTo.version;
+    ss << txTo.nLockTime;
+    ss << uint8_t{0};
+    if (!anyonecanpay) {
+        ss << cache.m_prevouts_single_hash;
+        ss << cache.m_spent_amounts_single_hash;
+        ss << cache.m_spent_scripts_single_hash;
+        ss << cache.m_sequences_single_hash;
+    }
+    if (output_type != SIGHASH_NONE && output_type != SIGHASH_SINGLE) {
+        ss << cache.m_outputs_single_hash;   // ALL, and every value that is not NONE or SINGLE
+    }
+
+    // Where BIP341 writes its spend type. It has an annex bit to pack in there
+    // and we do not, so the byte is the script type alone.
+    ss << script_type;
+
+    // Data about the input being signed. Under ANYONECANPAY the aggregate
+    // hashes are absent, so this input's own prevout, spent output and sequence
+    // are committed to directly. Its position is deliberately not committed to
+    // in that case, so the input can still be moved into another transaction,
+    // which is the reason the flag exists.
+    if (anyonecanpay) {
+        ss << txTo.vin[nIn].prevout;
+        ss << cache.m_spent_outputs[nIn];
+        ss << txTo.vin[nIn].nSequence;
+    } else {
+        ss << static_cast<uint32_t>(nIn);
+    }
+
+    if (!taproot) {
+        ss << scriptCode;
+    } else {
+        // The annex is committed to, or it would be malleable.
+        ss << static_cast<uint8_t>(execdata->m_annex_present ? 1 : 0);
+        if (execdata->m_annex_present) ss << execdata->m_annex_hash;
+    }
+
+    // The single output, where BIP341 puts it.
+    if (output_type == SIGHASH_SINGLE) {
+        if (nIn >= txTo.vout.size()) return false;
+        HashWriter single_output{};
+        single_output << txTo.vout[nIn];
+        ss << single_output.GetSHA256();
+    }
+
+    if (sigversion == SigVersion::TAPSCRIPT) {
+        // Without the leaf hash a signature for one script leaf would be
+        // valid for any other leaf under the same key.
+        if (!execdata->m_tapleaf_hash_init || !execdata->m_codeseparator_pos_init) return HandleMissingData(mdb);
+        ss << execdata->m_tapleaf_hash;
+        ss << static_cast<uint8_t>(0); // key version
+        ss << execdata->m_codeseparator_pos;
+    }
+
+    hash_out = ss.GetSHA256();
+    return true;
+}
+
+template <class T>
 uint256 SignatureHash(const CScript& scriptCode, const T& txTo, unsigned int nIn, int32_t nHashType, const CAmount& amount, SigVersion sigversion, const PrecomputedTransactionData* cache, SigHashCache* sighash_cache)
 {
     assert(nIn < txTo.vin.size());
@@ -1687,6 +1811,9 @@ uint256 SignatureHash(const CScript& scriptCode, const T& txTo, unsigned int nIn
     return ss.GetHash();
 }
 
+template bool SignatureHashUnified(uint256&, const CScript&, const CTransaction&, unsigned int, int32_t, SigVersion, const PrecomputedTransactionData&, const ScriptExecutionData*, MissingDataBehavior);
+template bool SignatureHashUnified(uint256&, const CScript&, const CMutableTransaction&, unsigned int, int32_t, SigVersion, const PrecomputedTransactionData&, const ScriptExecutionData*, MissingDataBehavior);
+
 template <class T>
 bool GenericTransactionSignatureChecker<T>::VerifyECDSASignature(const std::vector<unsigned char>& vchSig, const CPubKey& pubkey, const uint256& sighash) const
 {
@@ -1700,7 +1827,7 @@ bool GenericTransactionSignatureChecker<T>::VerifySchnorrSignature(std::span<con
 }
 
 template <class T>
-bool GenericTransactionSignatureChecker<T>::CheckECDSASignature(const std::vector<unsigned char>& vchSigIn, const std::vector<unsigned char>& vchPubKey, const CScript& scriptCode, SigVersion sigversion) const
+bool GenericTransactionSignatureChecker<T>::CheckECDSASignature(const std::vector<unsigned char>& vchSigIn, const std::vector<unsigned char>& vchPubKey, const CScript& scriptCode, SigVersion sigversion, script_verify_flags flags) const
 {
     CPubKey pubkey(vchPubKey);
     if (!pubkey.IsValid())
@@ -1716,7 +1843,13 @@ bool GenericTransactionSignatureChecker<T>::CheckECDSASignature(const std::vecto
     // Witness sighashes need the amount.
     if (sigversion == SigVersion::WITNESS_V0 && amount < 0) return HandleMissingData(m_mdb);
 
-    uint256 sighash = SignatureHash(scriptCode, *txTo, nIn, nHashType, amount, sigversion, this->txdata, &m_sighash_cache);
+    uint256 sighash;
+    if ((flags & SCRIPT_VERIFY_UNIFIED_SIGHASH) && (nHashType & SIGHASH_UNIFIED)) {
+        if (!this->txdata) return HandleMissingData(m_mdb);
+        if (!SignatureHashUnified(sighash, scriptCode, *txTo, nIn, nHashType, sigversion, *this->txdata, nullptr, m_mdb)) return false;
+    } else {
+        sighash = SignatureHash(scriptCode, *txTo, nIn, nHashType, amount, sigversion, this->txdata, &m_sighash_cache);
+    }
 
     if (!VerifyECDSASignature(vchSig, pubkey, sighash))
         return false;
@@ -1725,7 +1858,7 @@ bool GenericTransactionSignatureChecker<T>::CheckECDSASignature(const std::vecto
 }
 
 template <class T>
-bool GenericTransactionSignatureChecker<T>::CheckSchnorrSignature(std::span<const unsigned char> sig, std::span<const unsigned char> pubkey_in, SigVersion sigversion, ScriptExecutionData& execdata, ScriptError* serror) const
+bool GenericTransactionSignatureChecker<T>::CheckSchnorrSignature(std::span<const unsigned char> sig, std::span<const unsigned char> pubkey_in, SigVersion sigversion, ScriptExecutionData& execdata, ScriptError* serror, script_verify_flags flags) const
 {
     assert(sigversion == SigVersion::TAPROOT || sigversion == SigVersion::TAPSCRIPT);
     // Schnorr signatures have 32-byte public keys. The caller is responsible for enforcing this.
@@ -1745,7 +1878,11 @@ bool GenericTransactionSignatureChecker<T>::CheckSchnorrSignature(std::span<cons
     }
     uint256 sighash;
     if (!this->txdata) return HandleMissingData(m_mdb);
-    if (!SignatureHashSchnorr(sighash, execdata, *txTo, nIn, hashtype, sigversion, *this->txdata, m_mdb)) {
+    if ((flags & SCRIPT_VERIFY_UNIFIED_SIGHASH) && (hashtype & SIGHASH_UNIFIED)) {
+        if (!SignatureHashUnified(sighash, {}, *txTo, nIn, hashtype, sigversion, *this->txdata, &execdata, m_mdb)) {
+            return set_error(serror, SCRIPT_ERR_SCHNORR_SIG_HASHTYPE);
+        }
+    } else if (!SignatureHashSchnorr(sighash, execdata, *txTo, nIn, hashtype, sigversion, *this->txdata, m_mdb)) {
         return set_error(serror, SCRIPT_ERR_SCHNORR_SIG_HASHTYPE);
     }
     if (!VerifySchnorrSignature(sig, pubkey, sighash)) return set_error(serror, SCRIPT_ERR_SCHNORR_SIG);
@@ -1971,7 +2108,7 @@ static bool VerifyWitnessProgram(const CScriptWitness& witness, int witversion, 
         execdata.m_annex_init = true;
         if (stack.size() == 1) {
             // Key path spending (stack size is 1 after removing optional annex)
-            if (!checker.CheckSchnorrSignature(stack.front(), program, SigVersion::TAPROOT, execdata, serror)) {
+            if (!checker.CheckSchnorrSignature(stack.front(), program, SigVersion::TAPROOT, execdata, serror, flags)) {
                 return false; // serror is set
             }
             return set_success(serror);
@@ -2207,6 +2344,8 @@ const std::map<std::string, script_verify_flag_name>& ScriptFlagNamesToEnum()
         FLAG_NAME(WITNESS_PUBKEYTYPE),
         FLAG_NAME(CONST_SCRIPTCODE),
         FLAG_NAME(TAPROOT),
+        FLAG_NAME(REDUCED_DATA),
+        FLAG_NAME(UNIFIED_SIGHASH),
         FLAG_NAME(DISCOURAGE_UPGRADABLE_PUBKEYTYPE),
         FLAG_NAME(DISCOURAGE_OP_SUCCESS),
         FLAG_NAME(DISCOURAGE_UPGRADABLE_TAPROOT_VERSION),

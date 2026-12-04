@@ -271,6 +271,12 @@ util::Result<int> SighashFromStr(const std::string& sighash)
         {std::string("NONE|ANYONECANPAY"), int(SIGHASH_NONE|SIGHASH_ANYONECANPAY)},
         {std::string("SINGLE"), int(SIGHASH_SINGLE)},
         {std::string("SINGLE|ANYONECANPAY"), int(SIGHASH_SINGLE|SIGHASH_ANYONECANPAY)},
+        {std::string("ALL|UNIFIED"), int(SIGHASH_ALL|SIGHASH_UNIFIED)},
+        {std::string("ALL|ANYONECANPAY|UNIFIED"), int(SIGHASH_ALL|SIGHASH_ANYONECANPAY|SIGHASH_UNIFIED)},
+        {std::string("NONE|UNIFIED"), int(SIGHASH_NONE|SIGHASH_UNIFIED)},
+        {std::string("NONE|ANYONECANPAY|UNIFIED"), int(SIGHASH_NONE|SIGHASH_ANYONECANPAY|SIGHASH_UNIFIED)},
+        {std::string("SINGLE|UNIFIED"), int(SIGHASH_SINGLE|SIGHASH_UNIFIED)},
+        {std::string("SINGLE|ANYONECANPAY|UNIFIED"), int(SIGHASH_SINGLE|SIGHASH_ANYONECANPAY|SIGHASH_UNIFIED)},
     };
     const auto& it = map_sighash_values.find(sighash);
     if (it != map_sighash_values.end()) {
@@ -336,6 +342,12 @@ const std::map<unsigned char, std::string> mapSigHashTypes = {
     {static_cast<unsigned char>(SIGHASH_NONE|SIGHASH_ANYONECANPAY), std::string("NONE|ANYONECANPAY")},
     {static_cast<unsigned char>(SIGHASH_SINGLE), std::string("SINGLE")},
     {static_cast<unsigned char>(SIGHASH_SINGLE|SIGHASH_ANYONECANPAY), std::string("SINGLE|ANYONECANPAY")},
+    {static_cast<unsigned char>(SIGHASH_ALL|SIGHASH_UNIFIED), std::string("ALL|UNIFIED")},
+    {static_cast<unsigned char>(SIGHASH_ALL|SIGHASH_ANYONECANPAY|SIGHASH_UNIFIED), std::string("ALL|ANYONECANPAY|UNIFIED")},
+    {static_cast<unsigned char>(SIGHASH_NONE|SIGHASH_UNIFIED), std::string("NONE|UNIFIED")},
+    {static_cast<unsigned char>(SIGHASH_NONE|SIGHASH_ANYONECANPAY|SIGHASH_UNIFIED), std::string("NONE|ANYONECANPAY|UNIFIED")},
+    {static_cast<unsigned char>(SIGHASH_SINGLE|SIGHASH_UNIFIED), std::string("SINGLE|UNIFIED")},
+    {static_cast<unsigned char>(SIGHASH_SINGLE|SIGHASH_ANYONECANPAY|SIGHASH_UNIFIED), std::string("SINGLE|ANYONECANPAY|UNIFIED")},
 };
 
 std::string SighashToStr(int32_t sighash_type)
@@ -381,7 +393,7 @@ std::string ScriptToAsmStr(const CScript& script, const bool fAttemptSighashDeco
                     // this won't decode correctly formatted public keys in Pubkey or Multisig scripts due to
                     // the restrictions on the pubkey formats (see IsCompressedOrUncompressedPubKey) being incongruous with the
                     // checks in CheckSignatureEncoding.
-                    if (CheckSignatureEncoding(vch, SCRIPT_VERIFY_STRICTENC, nullptr)) {
+                    if (CheckSignatureEncoding(vch, SCRIPT_VERIFY_STRICTENC | SCRIPT_VERIFY_UNIFIED_SIGHASH, nullptr)) {
                         const unsigned char chSigHashType = vch.back();
                         const auto it = mapSigHashTypes.find(chSigHashType);
                         if (it != mapSigHashTypes.end()) {

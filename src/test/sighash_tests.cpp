@@ -11,6 +11,7 @@
 #include <serialize.h>
 #include <streams.h>
 #include <test/data/sighash.json.h>
+#include <test/data/unified_sighash.json.h>
 #include <test/util/common.h>
 #include <test/util/json.h>
 #include <test/util/random.h>
@@ -295,6 +296,71 @@ BOOST_AUTO_TEST_CASE(sighash_caching)
             BOOST_CHECK(cache.Load(hash_type, scriptcode, dummy) || expect_one);
         }
     }
+}
+
+BOOST_AUTO_TEST_CASE(unified_sighash_vectors)
+{
+    UniValue tests = read_json(json_tests::unified_sighash);
+    size_t checked{0};
+
+    for (unsigned int idx = 1; idx < tests.size(); idx++) {
+        const UniValue& test = tests[idx];
+        BOOST_REQUIRE_MESSAGE(test.size() == 7, "bad vector at " << idx);
+
+        const std::vector<unsigned char> sc_bytes{ParseHex(test[0].get_str())};
+        const CScript script_code(sc_bytes.begin(), sc_bytes.end());
+        CMutableTransaction tx;
+        {
+            SpanReader{ParseHex(test[1].get_str())} >> TX_NO_WITNESS(tx);
+        }
+        const unsigned int in_idx{(unsigned int)test[2].getInt<int>()};
+        const int32_t hash_type{test[3].getInt<int>()};
+        const int script_type{test[4].getInt<int>()};
+        SigVersion sv{SigVersion::BASE};
+        switch (script_type) {
+        case 0: sv = SigVersion::BASE; break;
+        case 1: sv = SigVersion::WITNESS_V0; break;
+        case 2: sv = SigVersion::TAPROOT; break;
+        case 3: sv = SigVersion::TAPSCRIPT; break;
+        default: BOOST_FAIL("bad script type at " << idx);
+        }
+
+        std::vector<CTxOut> spent;
+        for (const UniValue& utxo : test[5].getValues()) {
+            const std::vector<unsigned char> spk{ParseHex(utxo[1].get_str())};
+            spent.emplace_back(CAmount{utxo[0].getInt<int64_t>()}, CScript(spk.begin(), spk.end()));
+        }
+        // The vectors carry the raw hash bytes; uint256::FromHex would reverse them.
+        const std::vector<unsigned char> exp_bytes{ParseHex(test[6].get_str())};
+        BOOST_REQUIRE_EQUAL(exp_bytes.size(), 32u);
+        const uint256 expected{std::span{exp_bytes}};
+
+        PrecomputedTransactionData txdata;
+        txdata.Init(tx, std::move(spent), /*force=*/true);
+
+        // Taproot carries context from outside the transaction; for these
+        // vectors there is no annex and no OP_CODESEPARATOR.
+        ScriptExecutionData execdata;
+        execdata.m_annex_init = true;
+        execdata.m_annex_present = false;
+        if (sv == SigVersion::TAPSCRIPT) {
+            execdata.m_tapleaf_hash_init = true;
+            execdata.m_tapleaf_hash = ComputeTapleafHash(TAPROOT_LEAF_TAPSCRIPT, script_code);
+            execdata.m_codeseparator_pos_init = true;
+            execdata.m_codeseparator_pos = 0xFFFFFFFF;
+        }
+        const bool taproot{sv == SigVersion::TAPROOT || sv == SigVersion::TAPSCRIPT};
+
+        uint256 got;
+        BOOST_REQUIRE_MESSAGE(SignatureHashUnified(got, script_code, tx, in_idx, hash_type, sv, txdata,
+                                              taproot ? &execdata : nullptr),
+                              "vector " << idx << " should be computable");
+        BOOST_CHECK_MESSAGE(got == expected,
+                            "vector " << idx << ": got " << got.GetHex() << " want " << expected.GetHex());
+        ++checked;
+    }
+    BOOST_CHECK_EQUAL(checked, tests.size() - 1);
+    BOOST_CHECK_GE(checked, 140u);
 }
 
 BOOST_AUTO_TEST_SUITE_END()

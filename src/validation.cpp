@@ -355,6 +355,20 @@ void Chainstate::MaybeUpdateMempoolForReorg(
         AssertLockHeld(::cs_main);
         const CTransaction& tx = it->GetTx();
 
+        // A fork signature commits to a different message. Recheck entries admitted
+        // on the other side of activation, in either direction of a crossing.
+        const auto& params = m_chainman.GetConsensus();
+        const bool unified_next = params.IsBlake2bHeight(m_chain.Height() + 1);
+        if (unified_next != params.IsBlake2bHeight(it->GetHeight() + 1)) {
+            CCoinsViewMemPool pool_view{&CoinsTip(), *m_mempool};
+            CCoinsViewCache inputs{&pool_view};
+            auto flags = STANDARD_SCRIPT_VERIFY_FLAGS | REDUCED_DATA_MANDATORY_VERIFY_FLAGS;
+            if (unified_next) flags |= SCRIPT_VERIFY_UNIFIED_SIGHASH;
+            TxValidationState state;
+            PrecomputedTransactionData txdata;
+            if (!inputs.HaveInputs(tx) || !CheckInputScripts(tx, state, inputs, flags, true, true, txdata, m_chainman.m_validation_cache)) return true;
+        }
+
         // The transaction must be final.
         if (!CheckFinalTxAtTip(*Assert(m_chain.Tip()), tx)) return true;
 
@@ -3317,7 +3331,10 @@ bool Chainstate::ActivateBestChainStep(BlockValidationState& state, CBlockIndex&
         }
     }
 
-    if (fBlocksDisconnected) {
+    const bool fork_crossed{m_mempool &&
+        DeploymentActiveAfter(pindexOldTip, m_chainman, Consensus::DEPLOYMENT_BLAKE2B) !=
+        DeploymentActiveAfter(m_chain.Tip(), m_chainman, Consensus::DEPLOYMENT_BLAKE2B)};
+    if (fBlocksDisconnected || fork_crossed) {
         // If any blocks were disconnected, disconnectpool may be non empty.  Add
         // any disconnected transactions back to the mempool.
         MaybeUpdateMempoolForReorg(disconnectpool, true);

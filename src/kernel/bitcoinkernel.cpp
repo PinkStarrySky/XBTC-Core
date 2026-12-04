@@ -638,7 +638,7 @@ btck_PrecomputedTransactionData* btck_precomputed_transaction_data_create(
                 const CTxOut& tx_out{btck_TransactionOutput::get(spent_outputs_[i])};
                 spent_outputs.push_back(tx_out);
             }
-            btck_PrecomputedTransactionData::get(txdata).Init(tx, std::move(spent_outputs));
+            btck_PrecomputedTransactionData::get(txdata).Init(tx, std::move(spent_outputs), /*force=*/true);
         } else {
             btck_PrecomputedTransactionData::get(txdata).Init(tx, {});
         }
@@ -680,7 +680,7 @@ int btck_script_pubkey_verify(const btck_ScriptPubkey* script_pubkey,
 
     const PrecomputedTransactionData& txdata{precomputed_txdata ? btck_PrecomputedTransactionData::get(precomputed_txdata) : PrecomputedTransactionData(tx)};
 
-    if (flags & btck_ScriptVerificationFlags_TAPROOT && txdata.m_spent_outputs.empty()) {
+    if (flags & (btck_ScriptVerificationFlags_TAPROOT | btck_ScriptVerificationFlags_UNIFIED_SIGHASH) && txdata.m_spent_outputs.empty()) {
         if (status) *status = btck_ScriptVerifyStatus_ERROR_SPENT_OUTPUTS_REQUIRED;
         return 0;
     }

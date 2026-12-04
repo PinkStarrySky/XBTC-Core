@@ -326,7 +326,7 @@ void SignTransaction(CMutableTransaction& mtx, const SigningProvider* keystore, 
 {
     std::optional<int> nHashType = ParseSighashString(hashType);
     if (!nHashType) {
-        nHashType = SIGHASH_DEFAULT;
+        nHashType = DefaultWalletSighash();
     }
 
     // Script verification errors

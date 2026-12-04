@@ -525,34 +525,6 @@ static void MutateTxDelOutput(CMutableTransaction& tx, const std::string& strOut
     tx.vout.erase(tx.vout.begin() + *idx);
 }
 
-static const unsigned int N_SIGHASH_OPTS = 7;
-static const struct {
-    const char *flagStr;
-    int flags;
-} sighashOptions[N_SIGHASH_OPTS] = {
-    {"DEFAULT", SIGHASH_DEFAULT},
-    {"ALL", SIGHASH_ALL},
-    {"NONE", SIGHASH_NONE},
-    {"SINGLE", SIGHASH_SINGLE},
-    {"ALL|ANYONECANPAY", SIGHASH_ALL|SIGHASH_ANYONECANPAY},
-    {"NONE|ANYONECANPAY", SIGHASH_NONE|SIGHASH_ANYONECANPAY},
-    {"SINGLE|ANYONECANPAY", SIGHASH_SINGLE|SIGHASH_ANYONECANPAY},
-};
-
-static bool findSighashFlags(int& flags, const std::string& flagStr)
-{
-    flags = 0;
-
-    for (unsigned int i = 0; i < N_SIGHASH_OPTS; i++) {
-        if (flagStr == sighashOptions[i].flagStr) {
-            flags = sighashOptions[i].flags;
-            return true;
-        }
-    }
-
-    return false;
-}
-
 static CAmount AmountFromValue(const UniValue& value)
 {
     if (!value.isNum() && !value.isStr())
@@ -578,10 +550,11 @@ static std::vector<unsigned char> ParseHexUV(const UniValue& v, const std::strin
 static void MutateTxSign(CMutableTransaction& tx, const std::string& flagStr)
 {
     int nHashType = SIGHASH_ALL;
-
-    if (flagStr.size() > 0)
-        if (!findSighashFlags(nHashType, flagStr))
-            throw std::runtime_error("unknown sighash flag/sign option");
+    if (!flagStr.empty()) {
+        auto type = SighashFromStr(flagStr);
+        if (!type) throw std::runtime_error("unknown sighash flag/sign option");
+        nHashType = *type;
+    }
 
     // mergedTx will end up with all the signatures; it
     // starts as a clone of the raw tx:
@@ -667,7 +640,20 @@ static void MutateTxSign(CMutableTransaction& tx, const std::string& flagStr)
 
     const FillableSigningProvider& keystore = tempKeystore;
 
-    bool fHashSingle = ((nHashType & ~SIGHASH_ANYONECANPAY) == SIGHASH_SINGLE);
+    const bool fHashSingle = ((nHashType & 0x1f) == SIGHASH_SINGLE);
+    std::vector<CTxOut> spent_outputs;
+    for (const auto& input : mergedTx.vin) {
+        const Coin& coin = view.AccessCoin(input.prevout);
+        if (coin.IsSpent() || coin.out.nValue == MAX_MONEY) {
+            if (nHashType & SIGHASH_UNIFIED) throw std::runtime_error("Unified signing needs every previous output and amount");
+            spent_outputs.clear();
+            break;
+        }
+        spent_outputs.push_back(coin.out);
+    }
+    PrecomputedTransactionData txdata;
+    txdata.Init(mergedTx, std::move(spent_outputs), /*force=*/true);
+
 
     // Sign what we can:
     for (unsigned int i = 0; i < mergedTx.vin.size(); i++) {
@@ -679,16 +665,18 @@ static void MutateTxSign(CMutableTransaction& tx, const std::string& flagStr)
         const CScript& prevPubKey = coin.out.scriptPubKey;
         const CAmount& amount = coin.out.nValue;
 
-        SignatureData sigdata = DataFromTransaction(mergedTx, i, coin.out);
+        SignatureData sigdata = DataFromTransaction(mergedTx, i, coin.out, &txdata);
         // Only sign SIGHASH_SINGLE if there's a corresponding output:
         if (!fHashSingle || (i < mergedTx.vout.size()))
-            ProduceSignature(keystore, MutableTransactionSignatureCreator(mergedTx, i, amount, {.sighash_type = nHashType}), prevPubKey, sigdata);
+            ProduceSignature(keystore, MutableTransactionSignatureCreator(mergedTx, i, amount, &txdata, {.sighash_type = nHashType}), prevPubKey, sigdata);
 
         if (amount == MAX_MONEY && !sigdata.scriptWitness.IsNull()) {
             throw std::runtime_error(strprintf("Missing amount for CTxOut with scriptPubKey=%s", HexStr(prevPubKey)));
         }
 
-        UpdateInput(txin, sigdata);
+        if (sigdata.complete || txdata.m_spent_outputs_ready || (txin.scriptSig.empty() && txin.scriptWitness.IsNull())) {
+            UpdateInput(txin, sigdata);
+        }
     }
 
     tx = mergedTx;
