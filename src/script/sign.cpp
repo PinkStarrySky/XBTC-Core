@@ -41,7 +41,7 @@ typedef std::vector<unsigned char> valtype;
 
 script_verify_flags SigningVerificationFlags()
 {
-    auto flags{STANDARD_SCRIPT_VERIFY_FLAGS | REDUCED_DATA_MANDATORY_VERIFY_FLAGS};
+    auto flags{STANDARD_SCRIPT_VERIFY_FLAGS};
     if (DeploymentEnabled(Params().GetConsensus(), Consensus::DEPLOYMENT_BLAKE2B)) flags |= SCRIPT_VERIFY_UNIFIED_SIGHASH;
     return flags;
 }

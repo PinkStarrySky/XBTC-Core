@@ -302,9 +302,21 @@ static bool IsCurrentForFeeEstimation(Chainstate& active_chainstate) EXCLUSIVE_L
     return true;
 }
 
+/** Changes to script flags for a transaction entering the next block. */
+static script_verify_flags NextBlockForkFlags(const CBlockIndex* tip, const Consensus::Params& params)
+{
+    script_verify_flags flags{};
+    if (tip) {
+        const int next_height{tip->nHeight + 1};
+        if (params.IsBlake2bHeight(next_height)) flags |= SCRIPT_VERIFY_UNIFIED_SIGHASH;
+        if (params.RdtsActiveAt(next_height, tip->GetMedianTimePast())) flags |= REDUCED_DATA_MANDATORY_VERIFY_FLAGS;
+    }
+    return flags;
+}
+
 void Chainstate::MaybeUpdateMempoolForReorg(
     DisconnectedBlockTransactions& disconnectpool,
-    bool fAddToMempool)
+    bool fAddToMempool, const CBlockIndex* old_tip)
 {
     if (!m_mempool) return;
 
@@ -342,6 +354,11 @@ void Chainstate::MaybeUpdateMempoolForReorg(
     // the disconnectpool that were added back and cleans up the mempool state.
     m_mempool->UpdateTransactionsFromBlock(vHashUpdate);
 
+    const auto next_flags{NextBlockForkFlags(m_chain.Tip(), m_chainman.GetConsensus())};
+    const auto old_flags{NextBlockForkFlags(old_tip, m_chainman.GetConsensus())};
+    const bool entering_rdts{!(old_flags & SCRIPT_VERIFY_REDUCED_DATA) && bool(next_flags & SCRIPT_VERIFY_REDUCED_DATA)};
+    const bool sighash_changed{(old_flags & SCRIPT_VERIFY_UNIFIED_SIGHASH) != (next_flags & SCRIPT_VERIFY_UNIFIED_SIGHASH)};
+
     // Predicate to use for filtering transactions in removeForReorg.
     // Checks whether the transaction is still final and, if it spends a coinbase output, mature.
     // Also updates valid entries' cached LockPoints if needed.
@@ -355,18 +372,17 @@ void Chainstate::MaybeUpdateMempoolForReorg(
         AssertLockHeld(::cs_main);
         const CTransaction& tx = it->GetTx();
 
-        // A fork signature commits to a different message. Recheck entries admitted
-        // on the other side of activation, in either direction of a crossing.
-        const auto& params = m_chainman.GetConsensus();
-        const bool unified_next = params.IsBlake2bHeight(m_chain.Height() + 1);
-        if (unified_next != params.IsBlake2bHeight(it->GetHeight() + 1)) {
-            CCoinsViewMemPool pool_view{&CoinsTip(), *m_mempool};
-            CCoinsViewCache inputs{&pool_view};
-            auto flags = STANDARD_SCRIPT_VERIFY_FLAGS | REDUCED_DATA_MANDATORY_VERIFY_FLAGS;
-            if (unified_next) flags |= SCRIPT_VERIFY_UNIFIED_SIGHASH;
+        // A reorganisation can reactivate RDTS or change the signature algorithm.
+        // Validate existing entries under the next block's rules, even across a
+        // same-height reorg which changes the parent's MTP.
+        if (entering_rdts || sighash_changed) {
             TxValidationState state;
             PrecomputedTransactionData txdata;
-            if (!inputs.HaveInputs(tx) || !CheckInputScripts(tx, state, inputs, flags, true, true, txdata, m_chainman.m_validation_cache)) return true;
+            CCoinsViewMemPool pool_view{&CoinsTip(), *m_mempool};
+            CCoinsViewCache inputs{&pool_view};
+            if (entering_rdts && !Consensus::CheckOutputSizes(tx, state)) return true;
+            if (!inputs.HaveInputs(tx) || !CheckInputScripts(tx, state, inputs, STANDARD_SCRIPT_VERIFY_FLAGS | next_flags,
+                                                            true, true, txdata, m_chainman.m_validation_cache)) return true;
         }
 
         // The transaction must be final.
@@ -902,7 +918,8 @@ bool MemPoolAccept::PreChecks(ATMPArgs& args, Workspace& ws)
     }
 
     // The mempool holds txs for the next block, so pass height+1 to CheckTxInputs
-    if (!Consensus::CheckOutputSizes(tx, state)) return false;
+    if ((NextBlockForkFlags(m_active_chainstate.m_chain.Tip(), m_active_chainstate.m_chainman.GetConsensus()) & SCRIPT_VERIFY_REDUCED_DATA) &&
+        !Consensus::CheckOutputSizes(tx, state)) return false;
     if (!Consensus::CheckTxInputs(tx, state, m_view, m_active_chainstate.m_chain.Height() + 1, ws.m_base_fees)) {
         return false; // state filled in by CheckTxInputs
     }
@@ -1150,10 +1167,8 @@ bool MemPoolAccept::PolicyScriptChecks(Workspace& ws)
     const CTransaction& tx = *ws.m_ptx;
     TxValidationState& state = ws.m_state;
 
-    script_verify_flags scriptVerifyFlags = STANDARD_SCRIPT_VERIFY_FLAGS | REDUCED_DATA_MANDATORY_VERIFY_FLAGS;
-    if (m_active_chainstate.m_chainman.GetConsensus().IsBlake2bHeight(m_active_chainstate.m_chain.Height() + 1)) {
-        scriptVerifyFlags |= SCRIPT_VERIFY_UNIFIED_SIGHASH;
-    }
+    const script_verify_flags scriptVerifyFlags{STANDARD_SCRIPT_VERIFY_FLAGS |
+        NextBlockForkFlags(m_active_chainstate.m_chain.Tip(), m_active_chainstate.m_chainman.GetConsensus())};
 
     // Check input scripts and signatures.
     // This is done last to help prevent CPU exhaustion denial-of-service attacks.
@@ -1193,9 +1208,8 @@ bool MemPoolAccept::ConsensusScriptChecks(Workspace& ws)
     // invalid blocks (using TestBlockValidity), however allowing such
     // transactions into the mempool can be exploited as a DoS attack.
     script_verify_flags currentBlockScriptVerifyFlags{GetBlockScriptFlags(*m_active_chainstate.m_chain.Tip(), m_active_chainstate.m_chainman)};
-    if (m_active_chainstate.m_chainman.GetConsensus().IsBlake2bHeight(m_active_chainstate.m_chain.Height() + 1)) {
-        currentBlockScriptVerifyFlags |= SCRIPT_VERIFY_UNIFIED_SIGHASH;
-    }
+    currentBlockScriptVerifyFlags &= ~(REDUCED_DATA_MANDATORY_VERIFY_FLAGS | SCRIPT_VERIFY_UNIFIED_SIGHASH);
+    currentBlockScriptVerifyFlags |= NextBlockForkFlags(m_active_chainstate.m_chain.Tip(), m_active_chainstate.m_chainman.GetConsensus());
     if (!CheckInputsFromMempoolAndCache(tx, state, m_view, m_pool, currentBlockScriptVerifyFlags,
                                         ws.m_precomputed_txdata, m_active_chainstate.CoinsTip(), GetValidationCache())) {
         LogError("BUG! PLEASE REPORT THIS! CheckInputScripts failed against latest-block but not STANDARD flags %s, %s", hash.ToString(), state.ToString());
@@ -3273,7 +3287,7 @@ bool Chainstate::ActivateBestChainStep(BlockValidationState& state, CBlockIndex&
         if (!DisconnectTip(state, &disconnectpool)) {
             // This is likely a fatal error, but keep the mempool consistent,
             // just in case. Only remove from the mempool in this case.
-            MaybeUpdateMempoolForReorg(disconnectpool, false);
+            MaybeUpdateMempoolForReorg(disconnectpool, false, pindexOldTip);
 
             // If we're unable to disconnect a block during normal operation,
             // then that is a failure of our local system -- we should abort
@@ -3317,7 +3331,7 @@ bool Chainstate::ActivateBestChainStep(BlockValidationState& state, CBlockIndex&
                     // A system error occurred (disk space, database error, ...).
                     // Make the mempool consistent with the current tip, just in case
                     // any observers try to use it before shutdown.
-                    MaybeUpdateMempoolForReorg(disconnectpool, false);
+                    MaybeUpdateMempoolForReorg(disconnectpool, false, pindexOldTip);
                     return false;
                 }
             } else {
@@ -3337,7 +3351,7 @@ bool Chainstate::ActivateBestChainStep(BlockValidationState& state, CBlockIndex&
     if (fBlocksDisconnected || fork_crossed) {
         // If any blocks were disconnected, disconnectpool may be non empty.  Add
         // any disconnected transactions back to the mempool.
-        MaybeUpdateMempoolForReorg(disconnectpool, true);
+        MaybeUpdateMempoolForReorg(disconnectpool, true, pindexOldTip);
     }
     if (m_mempool) m_mempool->check(this->CoinsTip(), this->m_chain.Height() + 1);
 
@@ -3659,7 +3673,7 @@ bool Chainstate::InvalidateBlock(BlockValidationState& state, CBlockIndex* const
         // transactions back to the mempool if disconnecting was successful,
         // and we're not doing a very deep invalidation (in which case
         // keeping the mempool up to date is probably futile anyway).
-        MaybeUpdateMempoolForReorg(disconnectpool, /* fAddToMempool = */ (++disconnected <= 10) && ret);
+        MaybeUpdateMempoolForReorg(disconnectpool, /* fAddToMempool = */ (++disconnected <= 10) && ret, disconnected_tip);
         if (!ret) return false;
         CBlockIndex* new_tip{m_chain.Tip()};
         assert(disconnected_tip->pprev == new_tip);
