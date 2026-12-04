@@ -8,6 +8,7 @@ Test that the CHECKLOCKTIMEVERIFY soft-fork activates.
 """
 
 from test_framework.blocktools import (
+    COINBASE_MATURITY,
     TIME_GENESIS_BLOCK,
     create_block,
 )
@@ -75,7 +76,7 @@ def cltv_validate(tx, height):
     cltv_modify_tx(tx, prepend_scriptsig=scheme[0], nsequence=scheme[1], nlocktime=scheme[2])
 
 
-CLTV_HEIGHT = 111
+CLTV_HEIGHT = COINBASE_MATURITY + 11
 
 
 class BIP65Test(BitcoinTestFramework):

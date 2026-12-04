@@ -8,6 +8,7 @@ Test the DERSIG soft-fork activation on regtest.
 """
 
 from test_framework.blocktools import (
+    COINBASE_MATURITY,
     create_block,
 )
 from test_framework.messages import msg_block
@@ -40,7 +41,7 @@ def unDERify(tx):
     tx.vin[0].scriptSig = CScript(newscript)
 
 
-DERSIG_HEIGHT = 102
+DERSIG_HEIGHT = COINBASE_MATURITY + 2
 
 
 class BIP66Test(BitcoinTestFramework):
@@ -74,7 +75,8 @@ class BIP66Test(BitcoinTestFramework):
         self.test_dersig_info(is_active=False)
 
         self.log.info("Mining %d blocks", DERSIG_HEIGHT - 2)
-        self.coinbase_txids = [self.nodes[0].getblock(b)['tx'][0] for b in self.generate(self.miniwallet, DERSIG_HEIGHT - 2)]
+        blocks = self.generate(self.miniwallet, DERSIG_HEIGHT - 2)
+        self.coinbase_txids = [self.nodes[0].getblock(b)['tx'][0] for b in blocks[:2]]
 
         self.log.info("Test that a transaction with non-DER signature can still appear in a block")
 
