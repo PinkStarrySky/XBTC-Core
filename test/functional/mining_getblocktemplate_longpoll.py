@@ -7,7 +7,7 @@
 import random
 import threading
 
-from test_framework.blocktools import NORMAL_GBT_REQUEST_PARAMS
+from test_framework.blocktools import COINBASE_MATURITY, NORMAL_GBT_REQUEST_PARAMS
 from test_framework.test_framework import BitcoinTestFramework
 from test_framework.util import assert_equal
 from test_framework.wallet import MiniWallet
@@ -32,7 +32,10 @@ class GetBlockTemplateLPTest(BitcoinTestFramework):
     def run_test(self):
         self.log.info("Warning: this test will take about 70 seconds in the best case. Be patient.")
         self.log.info("Test that longpollid doesn't change between successive getblocktemplate() invocations if nothing else happens")
-        self.generate(self.nodes[0], 10)
+        self.miniwallet = MiniWallet(self.nodes[0])
+        self.generate(self.miniwallet, 1)
+        self.generate(self.nodes[0], COINBASE_MATURITY)
+
         template = self.nodes[0].getblocktemplate(NORMAL_GBT_REQUEST_PARAMS)
         longpollid = template['longpollid']
         template2 = self.nodes[0].getblocktemplate(NORMAL_GBT_REQUEST_PARAMS)
@@ -46,7 +49,6 @@ class GetBlockTemplateLPTest(BitcoinTestFramework):
         thr.join(5)  # wait 5 seconds or until thread exits
         assert thr.is_alive()
 
-        self.miniwallet = MiniWallet(self.nodes[0])
         self.log.info("Test that longpoll will terminate if another node generates a block")
         self.generate(self.nodes[1], 1)  # generate a block on another node
         # check that thread will exit now that new transaction entered mempool
