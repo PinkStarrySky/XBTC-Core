@@ -63,7 +63,7 @@ if(CLIENT_VERSION_RC GREATER 0)
 endif()
 
 set(COPYRIGHT_HOLDERS "The %s developers")
-set(COPYRIGHT_HOLDERS_FINAL "The ${CLIENT_NAME} developers")
+set(COPYRIGHT_HOLDERS_FINAL "The Bitcoin Core developers, 2026-present The ${CLIENT_NAME} developers")
 set(CLIENT_BUGREPORT "the XBTC Core maintainers")
 
 #=============================
