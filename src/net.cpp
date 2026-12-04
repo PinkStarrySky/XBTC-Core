@@ -2404,7 +2404,9 @@ void CConnman::ThreadDNSAddressSeed()
             LogInfo("Loading addresses from DNS seed %s\n", seed);
             // If -proxy is in use, we make an ADDR_FETCH connection to the DNS resolved peer address
             // for the base dns seed domain in chainparams
-            if (HaveNameProxy()) {
+            // XBTC mainnet supplies numeric bootstrap peers. Contact them directly
+            // without treating the textual IP as a filtered DNS seed domain.
+            if (HaveNameProxy() || LookupHost(seed, /*fAllowLookup=*/false)) {
                 AddAddrFetch(seed);
             } else {
                 std::vector<CAddress> vAdd;
