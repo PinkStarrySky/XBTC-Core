@@ -167,7 +167,11 @@ public:
         assert(genesis.hashMerkleRoot == uint256{"d1e7eaf41cf7d8f71038b6944e7464f378fb039864fdeba0a7222a76f17152a8"});
 
         m_checkpoint = BlockCheckpoint{0, consensus.hashGenesisBlock};
-        vSeeds = {"46.7.6.219", "5.9.134.214"};
+        vSeeds = {
+            "xbtc-seed.bc3.network.",
+            "46.7.6.219",
+            "5.9.134.214"
+        };
 
         base58Prefixes[PUBKEY_ADDRESS] = std::vector<unsigned char>(1,0);
         base58Prefixes[SCRIPT_ADDRESS] = std::vector<unsigned char>(1,5);
